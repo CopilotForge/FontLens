@@ -15,8 +15,8 @@ import (
 
 const (
 	defaultWindowWidth = 1440
-	defaultLeftWidth   = 208 * 4.0 / 3
-	defaultDetailWidth = (defaultWindowWidth - 208 - 800 - 2) * 5.0 / 6
+	defaultLeftWidth   = 232
+	defaultDetailWidth = 410
 	defaultCenterWidth = defaultWindowWidth - defaultLeftWidth - defaultDetailWidth - 2
 	defaultNameWidth   = 285
 )
@@ -65,6 +65,8 @@ type appState struct {
 	sortSeen         ui.SortOrder
 	faces            []fonts.Entry
 	browserIndex
+	familyCounts      map[string]int
+	listSample        bool
 	browserBusy       bool
 	browserQueued     bool
 	browserReset      bool
@@ -115,7 +117,6 @@ type appState struct {
 	previewErrors     map[previewKey]error
 	compareIDs        []string
 	comparePage       bool
-	compareLimit      bool
 	rawViewOpen       bool
 	rawFace           fonts.Entry
 	rawTable          fonts.Table
@@ -170,10 +171,13 @@ func (a *appState) view(c *ui.Context) {
 	leftWidth, centerWidth := a.leftWidth, a.centerWidth
 	paneScale := min(float32(1), width/1024)
 	leftWidth = min(max(leftWidth, 196*paneScale), width-800*paneScale)
+	if centerWidth == defaultCenterWidth {
+		centerWidth = max(420*paneScale, width-leftWidth-2-min(defaultDetailWidth, width*0.31))
+	}
 	centerAndDetailWidth := width - leftWidth - 2
 	if a.sidebarHidden {
 		centerAndDetailWidth = width - 1
-		centerWidth += leftWidth
+		centerWidth += leftWidth * 0.65
 	}
 	centerWidth = min(max(centerWidth, 420*paneScale), centerAndDetailWidth-280*paneScale)
 	panes := func() {
@@ -182,7 +186,7 @@ func (a *appState) view(c *ui.Context) {
 		}).Fill().Changed() {
 			a.centerWidth = centerWidth
 			if a.sidebarHidden {
-				a.centerWidth -= leftWidth
+				a.centerWidth -= leftWidth * 0.65
 			}
 		}
 	}

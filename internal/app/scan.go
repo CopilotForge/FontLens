@@ -133,6 +133,7 @@ func (a *appState) refresh() {
 	a.scanning = true
 	if a.faceIndex == nil {
 		a.faceIndex = make(map[string]int)
+		a.familyCounts = make(map[string]int)
 	}
 	a.dirs = make(map[string][]string)
 	a.errors = nil
@@ -189,10 +190,13 @@ func (a *appState) refresh() {
 					}
 					if exists {
 						if !a.faces[index].Equal(face) {
+							a.familyCounts[a.faces[index].DisplayName()]--
+							a.familyCounts[face.DisplayName()]++
 							a.faces[index] = face
 							a.browserReset = true
 						}
 					} else {
+						a.familyCounts[face.DisplayName()]++
 						a.faceIndex[id] = len(a.faces)
 						a.faces = append(a.faces, face)
 					}
@@ -328,8 +332,10 @@ func (a *appState) refresh() {
 						return !exists
 					})
 					a.faceIndex = make(map[string]int, len(a.faces))
+					a.familyCounts = make(map[string]int)
 					for index, face := range a.faces {
 						a.faceIndex[face.ID()] = index
+						a.familyCounts[face.DisplayName()]++
 					}
 				}
 				if ctx.Err() == nil {
@@ -342,9 +348,6 @@ func (a *appState) refresh() {
 						_, exists := a.faceIndex[id]
 						return !exists
 					})
-					if len(a.compareIDs) < 4 {
-						a.compareLimit = false
-					}
 				} else {
 					a.recount()
 				}

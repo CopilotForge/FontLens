@@ -136,7 +136,7 @@ func (a *appState) compareView(c *ui.Context) {
 			}
 			ui.Textf(c, a.t("字体对比 · %d 款", "Font comparison · %d fonts"), len(faces)).FontSize(22).Bold()
 		})
-		a.previewToolbar(c)
+		a.previewToolbar(c, width)
 		a.syncPreviews(c, faces, a.previewText, a.previewSize, previewWidth, 0)
 		ui.Scroll(c).Grow(1).MarginEnd(-outerPadding).PaddingEnd(outerPadding).Gap(gap).Children(func() {
 			for start := 0; start < len(faces); start += columns {
@@ -148,7 +148,6 @@ func (a *appState) compareView(c *ui.Context) {
 								ui.Text(c, a.fontName(face)).FontSize(18).Bold().Grow(1)
 								if ui.Button(c, a.t("移除", "Remove")).Clicked() {
 									a.compareIDs = slices.DeleteFunc(a.compareIDs, func(id string) bool { return id == face.ID() })
-									a.compareLimit = false
 								}
 							})
 							ui.Textf(c, a.t("%s · 面 %d", "%s · Face %d"), face.Path, face.Index+1).SingleLine().TextColor(c.Theme().TextMuted)
@@ -161,7 +160,7 @@ func (a *appState) compareView(c *ui.Context) {
 	})
 }
 
-func (a *appState) previewToolbar(c *ui.Context) {
+func (a *appState) previewToolbar(c *ui.Context, width float32) {
 	ui.Row(c).Gap(8).Children(func() {
 		if ui.TextInput(c, &a.previewText).Placeholder(a.t("输入预览文案", "Enter preview text")).Grow(1).Changed() {
 			if a.previewPreset == customPreviewPreset {
@@ -202,13 +201,28 @@ func (a *appState) previewToolbar(c *ui.Context) {
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		size, spacing := float64(a.previewSize), float64(a.previewLineHeight)
 		sizeLabel, spacingLabel := a.t("字号 (px)", "Size (px)"), a.t("行距 (×)", "Spacing (×)")
+		fieldWidth := float32(110)
+		if width < 540 {
+			sizeLabel, spacingLabel = a.t("字号", "Size"), a.t("行距", "Gap")
+			fieldWidth = 88
+		}
 		ui.Text(c, sizeLabel).SingleLine()
-		if ui.NumberInput(c, &size, 14, 48, 2).Width(110).Label(sizeLabel).Changed() {
+		if ui.NumberInput(c, &size, 14, 48, 2).Width(fieldWidth).Label(sizeLabel).Changed() {
 			a.previewSize = float32(size)
 		}
 		ui.Text(c, spacingLabel).SingleLine().Margin(0, 0, 0, 8)
-		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(110).Label(spacingLabel).Changed() {
+		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(fieldWidth).Label(spacingLabel).Changed() {
 			a.previewLineHeight = float32(spacing)
+		}
+		if !a.comparePage {
+			ui.Box(c).Grow(1)
+			label := a.t("列表使用文案", "Sample in list")
+			if width < 490 {
+				label = a.t("文案", "Sample")
+			}
+			if ui.Checkbox(c, &a.listSample, label).Tooltip(a.t("在列表中预览输入的文案，关闭后显示家族名", "Show sample text in the list instead of family names")).Changed() {
+				a.saveSettings()
+			}
 		}
 	})
 }
@@ -352,7 +366,7 @@ func (a *appState) pruneFamilyPreviews() {
 			return false
 		}
 		entry := a.browserEntries[index]
-		return a.matches[entry.key] == entry && entry.Family != "" && entry.Size == slot.size && entry.Modified == slot.modified
+		return a.matches[entry.key] == entry && (a.listSample || entry.Family != "") && entry.Size == slot.size && entry.Modified == slot.modified
 	}
 	for key, item := range a.familyPreviews.recent {
 		if !retained(key.slot) {

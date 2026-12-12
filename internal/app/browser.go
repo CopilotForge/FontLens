@@ -304,6 +304,23 @@ func scopeKey(scope string) string {
 	}, path)
 }
 
+func styleLabel(face fonts.Entry) string {
+	if face.NameMissing {
+		return ""
+	}
+	full := strings.TrimSpace(face.FullName)
+	if suffix, found := strings.CutPrefix(full, face.DisplayName()); found {
+		return strings.TrimLeft(suffix, " -·")
+	}
+	if space := strings.LastIndexByte(full, ' '); space >= 0 {
+		suffix := full[space+1:]
+		if len(suffix) > 1 && suffix[0] == 'W' && suffix[1] >= '0' && suffix[1] <= '9' {
+			return suffix
+		}
+	}
+	return full
+}
+
 func (a *appState) browser(c *ui.Context, width float32) {
 	const padding = 16
 	const scrollbarColumn = 3
@@ -342,7 +359,10 @@ func (a *appState) browser(c *ui.Context, width float32) {
 					a.rebuild()
 				}
 			}
-			compare := fmt.Sprintf(a.t("对比 (%d)", "Compare (%d)"), len(a.compareIDs))
+			if a.query != "" || a.format != "" {
+				ui.Textf(c, "%d / %d", len(a.rows), a.count(a.scope)).FontSize(12).SingleLine().TextColor(c.Theme().TextMuted)
+			}
+			compare := fmt.Sprintf(a.t("对比 %d/4", "Compare %d/4"), len(a.compareIDs))
 			if ui.Button(c, compare).Disabled(len(a.compareIDs) < 2).Tooltip(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
 				a.comparePage = true
 			}
@@ -364,10 +384,7 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				}
 			})
 		})
-		if a.compareLimit {
-			ui.Text(c, a.t("最多选择 4 款字体进行对比", "Select up to 4 fonts to compare")).TextColor(c.Theme().TextMuted)
-		}
-		a.previewToolbar(c)
+		a.previewToolbar(c, width)
 		if len(a.rows) == 0 && (a.query != "" || a.format != "") {
 			ui.Column(c).Grow(1).Gap(8).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				message := a.t("没有匹配的字体", "No matching fonts")
@@ -379,6 +396,22 @@ func (a *appState) browser(c *ui.Context, width float32) {
 					a.query, a.format = "", ""
 					a.scrollResults = true
 					a.rebuild()
+				}
+			})
+			return
+		}
+		if len(a.rows) == 0 {
+			ui.Column(c).Grow(1).Gap(10).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				if a.scanning || a.browserBusy {
+					ui.Text(c, a.t("正在加载字体…", "Loading fonts…")).TextColor(c.Theme().TextMuted)
+					return
+				}
+				ui.Text(c, a.t("当前目录没有可用字体", "No fonts available in this folder")).Bold()
+				if ui.Button(c, a.t("添加文件夹", "Add folder")).Clicked() {
+					a.chooseFolder()
+				}
+				if ui.Button(c, a.t("重新扫描", "Scan again")).Clicked() {
+					a.refresh()
 				}
 			})
 			return
@@ -435,9 +468,27 @@ func (a *appState) browser(c *ui.Context, width float32) {
 		first, last := a.table.Visible()
 		first = min(max(0, first), len(a.rows))
 		end := min(max(first, last+1), len(a.rows))
+		sample := a.previewText
+		if a.listSample {
+			remaining := 32
+			for offset := range sample {
+				if remaining == 0 {
+					sample = sample[:offset]
+					break
+				}
+				remaining--
+			}
+		}
+		listText := func(face fonts.Entry) string {
+			if a.listSample {
+				return sample
+			}
+			return face.Family
+		}
+		rowHeight := max(44, int(math.Ceil(float64(a.previewSize*1.4))))
 		for _, entry := range a.rows[first:end] {
-			if entry.Family != "" {
-				a.syncPreview(c, entry.Entry, entry.Family, a.previewSize, 0, max(44, int(math.Ceil(float64(a.previewSize*1.4)))))
+			if text := listText(entry.Entry); text != "" {
+				a.syncPreview(c, entry.Entry, text, a.previewSize, 0, rowHeight)
 			}
 		}
 		tablePane := ui.Themed(c, &listTheme).Grow(1).Margin(0, -padding, -padding, 0)
@@ -456,24 +507,34 @@ func (a *appState) browser(c *ui.Context, width float32) {
 						id := a.rows[row].id
 						checked := slices.Contains(a.compareIDs, id)
 						label := a.t("对比 ", "Compare ") + a.fontName(face)
-						if ui.Checkbox(c, &checked, "").Label(label).Tooltip(label).Changed() {
-							if checked && len(a.compareIDs) < 4 {
-								a.compareIDs = append(a.compareIDs, id)
-								a.compareLimit = false
-							} else if checked {
-								a.compareLimit = true
+						limit := !checked && len(a.compareIDs) == 4
+						hint := label
+						if limit {
+							hint = a.t("已选择 4 款，请先取消勾选一款", "Four selected. Deselect a font first.")
+						}
+						if ui.Checkbox(c, &checked, "").Label(label).Tooltip(hint).Disabled(limit).Changed() {
+							if checked {
+								if len(a.compareIDs) < 4 {
+									a.compareIDs = append(a.compareIDs, id)
+								}
 							} else {
 								a.compareIDs = slices.DeleteFunc(a.compareIDs, func(selected string) bool { return selected == id })
-								a.compareLimit = false
 							}
 						}
 					} else if column == 1 {
 						ui.Text(c, face.DisplayName()).FontSize(15).SingleLine().MinWidth(0).Grow(1).PaddingX(4).
 							Tooltip(a.fontName(face) + " · " + face.Format)
-					} else if face.Family == "" {
+						if a.familyCounts[face.DisplayName()] > 1 {
+							if style := styleLabel(face); style != "" {
+								ui.Text(c, style).FontSize(12).SingleLine().MaxWidth(96).TextColor(c.Theme().TextMuted).Tooltip(a.fontName(face))
+							}
+						}
+					} else if !a.listSample && face.Family == "" {
 						ui.Text(c, a.t("Family Name 未提供", "Family Name unavailable")).TextColor(c.Theme().TextMuted).SingleLine()
+					} else if text := listText(face); text != "" {
+						a.previewTextView(c, face, text, a.previewSize, 0, rowHeight).Tooltip(text)
 					} else {
-						a.previewTextView(c, face, face.Family, a.previewSize, 0, max(44, int(math.Ceil(float64(a.previewSize*1.4))))).Tooltip(face.Family)
+						ui.Box(c).Height(float32(rowHeight))
 					}
 				})
 				if row == len(a.rows)-1 {

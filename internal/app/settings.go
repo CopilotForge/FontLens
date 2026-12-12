@@ -26,6 +26,7 @@ type settings struct {
 	CoverageSplit         float32               `json:"coverageSplit,omitempty"`
 	TableWidths           map[string]float32    `json:"tableWidths,omitempty"`
 	PreviewPreset         string                `json:"previewPreset"`
+	ListSample            bool                  `json:"listSample,omitempty"`
 	CustomPreviewText     *string               `json:"customPreviewText,omitempty"`
 	CustomPreviewOverride *string               `json:"customPreviewOverride,omitempty"`
 	PreviewOverrides      map[string]string     `json:"previewOverrides,omitempty"`
@@ -76,6 +77,7 @@ func (a *appState) loadSettings() {
 			a.languageOverride = saved.Language
 		}
 		a.previewOverrides = saved.PreviewOverrides
+		a.listSample = saved.ListSample
 		if saved.PreviewPreset != "" {
 			a.previewPreset = saved.PreviewPreset
 		}
@@ -86,15 +88,14 @@ func (a *appState) loadSettings() {
 		if saved.ThemeMode >= 0 && saved.ThemeMode <= 2 {
 			a.themeMode = saved.ThemeMode
 		}
-		if saved.LeftWidth != 208 || saved.CenterWidth != 800 {
+		legacyLayout := saved.LeftWidth == 208 && saved.CenterWidth == 800 ||
+			saved.LeftWidth == float32(208*4.0/3) && (saved.CenterWidth == 874 || saved.CenterWidth == float32(802+1.0/3))
+		if !legacyLayout {
 			if saved.LeftWidth > 0 {
 				a.leftWidth = saved.LeftWidth
 			}
 			if saved.CenterWidth > 0 {
 				a.centerWidth = saved.CenterWidth
-				if saved.LeftWidth == float32(defaultLeftWidth) && saved.CenterWidth == 874 {
-					a.centerWidth = defaultCenterWidth
-				}
 			}
 		}
 		if saved.CoverageSplit > 0 && saved.CoverageSplit < 100 {
@@ -137,7 +138,7 @@ func (a *appState) saveSettings() {
 		LeftWidth: a.leftWidth, CenterWidth: a.centerWidth,
 		CoverageSplit: a.coverageSplit,
 		TableWidths:   a.table.Columns.Widths,
-		PreviewPreset: a.previewPreset, CustomPreviewOverride: a.customPreviewText, PreviewOverrides: a.previewOverrides,
+		PreviewPreset: a.previewPreset, ListSample: a.listSample, CustomPreviewOverride: a.customPreviewText, PreviewOverrides: a.previewOverrides,
 	}, "", "  ")
 	if err == nil {
 		_ = os.WriteFile(path, data, 0600)
