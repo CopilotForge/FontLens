@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 FontLens (字镜) is an offline font browser for **Windows 11 x64**. It uses Go and MyGo for the native interface, DirectWrite for text layout, and Direct2D to draw font previews. Windows 10 x64 compatibility is untested.
 
-![FontLens in a compact window showing family names in the list and an English sample in the details pane](docs/screenshots/fontlens-en.png)
+![FontLens in light mode with Bell MT Italic and Bodoni MT Bold Italic selected for comparison. The details pane shows a Bodoni sample and coverage of Latin Unicode blocks.](docs/screenshots/fontlens-en.png)
 
 ## Download
 
@@ -15,7 +15,7 @@ Download `FontLens-vX.Y.Z-win-x64.exe` from [GitHub Releases](https://github.com
 - **Browse and search fonts.** Browse fonts installed for the system or current user, or scan local folders and their subfolders. FontLens supports TTF, OTF, TTC, OTC, WOFF, and WOFF2. Search by full name, family name in any language recorded in the font, or filename. Filter by format and sort names in natural order. Within the current scope, the list shows the first face found for each full name.
 - **Preview and compare.** The list draws each family name in its own font. Use the same sample in the details pane and when comparing 2–4 faces side by side. Previews use the exact file and face, with missing glyphs left blank. Choose from 12 editable literary samples or enter custom text, and adjust font size, line spacing, variable font axes, or named instances.
 - **Inspect font data.** See the preview and coverage in **Overview**. Search **Properties**, **Names**, or **Tables** and browse the raw bytes of each table one page at a time.
-- **Check character coverage.** View covered counts, percentages, and missing counts for GB2312, GBK, GB18030-2022, the Table of General Standard Chinese Characters, Big5, HKSCS, Japanese and Korean character sets, and Unicode 17.0 blocks. Import custom UTF-8 character lists.
+- **Check character coverage.** View covered counts, percentages, and missing counts for GB2312, GBK, GB18030-2022, the Table of General Standard Chinese Characters, Big5, HKSCS, Japanese and Korean character sets, and Unicode 17.0 blocks. Filter for missing characters, import UTF-8 character lists, and drag character set cards to reorder them.
 - **Customize the interface.** Switch between Simplified Chinese and English and choose a light, dark, or system theme. FontLens remembers the language, source folders, pane widths, and preview text.
 
 ## Quick start

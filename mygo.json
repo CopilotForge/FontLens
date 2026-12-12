@@ -1,7 +1,7 @@
 {
   "name": "FontLens",
   "identifier": "app.fontlens.desktop",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "icon": "resources/icon.png",
   "resourcesExclude": ["icon.ico", "icon.png", "icon.svg"],
   "out": "dist"
