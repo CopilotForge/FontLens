@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 	"unicode/utf16"
 	"unsafe"
@@ -26,7 +28,25 @@ import (
 	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/system/com"
 )
 
-var renderSlots = make(chan struct{}, 2)
+type renderer struct {
+	write  *directwrite.IDWriteFactory
+	write3 *directwrite.IDWriteFactory3
+	wic    *imaging.IWICImagingFactory
+	draw   *direct2d.ID2D1Factory
+}
+
+type renderJob func(*renderer, error)
+
+var renderJobs = make(chan renderJob)
+var startRenderers = sync.OnceFunc(func() {
+	for range 2 {
+		go func() {
+			for job := range renderJobs {
+				serveRenderJobs(job)
+			}
+		}()
+	}
+})
 
 const maxPreviewBitmapBytes = 8 << 20
 
@@ -44,37 +64,86 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 	if strings.ContainsRune(sample, 0) {
 		return nil, localize.Errorf("预览文字不能包含空字符", "Preview text cannot contain null characters")
 	}
-	select {
-	case renderSlots <- struct{}{}:
-		defer func() { <-renderSlots }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	startRenderers()
+	var result *Result
+	var err error
+	done := make(chan struct{})
+	job := func(worker *renderer, initErr error) {
+		defer close(done)
+		if initErr != nil {
+			err = initErr
+			return
+		}
+		result, err = worker.render(ctx, path, faceIndex, axes, sample, size, lineHeight, width, height, scale, ink)
+	}
+	select {
+	case renderJobs <- job:
+		<-done
+		return result, err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func serveRenderJobs(job renderJob) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if _, err := com.CoInitializeEx(uint32(com.COINIT_MULTITHREADED)); err != nil {
-		return nil, err
+		job(nil, err)
+		return
 	}
 	defer com.CoUninitialize()
 	var unknown *win32.IUnknown
 	if err := directwrite.DWriteCreateFactory(directwrite.DWRITE_FACTORY_TYPE_ISOLATED, &directwrite.IID_IDWriteFactory, &unknown); err != nil {
-		return nil, err
+		job(nil, err)
+		return
 	}
-	factory := (*directwrite.IDWriteFactory)(unsafe.Pointer(unknown))
-	defer factory.Release()
-	factory3, err := win32.QueryInterface[directwrite.IDWriteFactory3](factory, &directwrite.IID_IDWriteFactory3)
+	worker := renderer{write: (*directwrite.IDWriteFactory)(unsafe.Pointer(unknown))}
+	defer worker.write.Release()
+	var err error
+	worker.write3, err = win32.QueryInterface[directwrite.IDWriteFactory3](worker.write, &directwrite.IID_IDWriteFactory3)
 	if err != nil {
+		job(nil, err)
+		return
+	}
+	defer worker.write3.Release()
+	if err := com.CoCreateInstance(&imaging.CLSID_WICImagingFactory, nil, com.CLSCTX_INPROC_SERVER, &imaging.IID_IWICImagingFactory, &unknown); err != nil {
+		job(nil, err)
+		return
+	}
+	worker.wic = (*imaging.IWICImagingFactory)(unsafe.Pointer(unknown))
+	defer worker.wic.Release()
+	if err := direct2d.D2D1CreateFactory(direct2d.D2D1_FACTORY_TYPE_SINGLE_THREADED, &direct2d.IID_ID2D1Factory, nil, &unknown); err != nil {
+		job(nil, err)
+		return
+	}
+	worker.draw = (*direct2d.ID2D1Factory)(unsafe.Pointer(unknown))
+	defer worker.draw.Release()
+	for {
+		job(&worker, nil)
+		select {
+		case job = <-renderJobs:
+		case <-time.After(5 * time.Second):
+			return
+		}
+	}
+}
+
+func (worker *renderer) render(ctx context.Context, path string, faceIndex int, axes map[string]float32, sample string, size, lineHeight float32, width, height int, scale float32, ink color.RGBA) (*Result, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer factory3.Release()
+	factory, factory3 := worker.write, worker.write3
 	var file *directwrite.IDWriteFontFile
-	var sfnt []byte
 	if strings.EqualFold(filepath.Ext(path), ".woff") || strings.EqualFold(filepath.Ext(path), ".woff2") {
-		sfnt, err = fonts.DecodeWebFont(path)
+		sfnt, err := fonts.DecodeWebFont(path)
 		if err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		defer runtime.KeepAlive(sfnt)
@@ -119,6 +188,9 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 		return nil, err
 	}
 	defer face.Release()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	codepoints := make([]uint32, 0, len(sample))
 	textRanges := make([]directwrite.DWRITE_TEXT_RANGE, 0, len(sample))
 	var position uint32
@@ -196,7 +268,7 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 		}
 	}
 	var layout *directwrite.IDWriteTextLayout
-	textLength := uint32(len(utf16.Encode([]rune(sample))))
+	textLength := position
 	layoutHeight := float32(height)
 	if height == 0 {
 		layoutHeight = 1 << 20
@@ -205,6 +277,9 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 		return nil, err
 	}
 	defer layout.Release()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	layout2, err := win32.QueryInterface[directwrite.IDWriteTextLayout2](layout, &directwrite.IID_IDWriteTextLayout2)
 	if err != nil {
 		return nil, err
@@ -267,38 +342,27 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	bitmap, err := drawLayout(ctx, layout, missing, width, height, originY, scale, ink)
+	bitmap, err := worker.drawLayout(ctx, layout, missing, width, height, originY, scale, ink)
 	if err != nil {
 		return nil, err
 	}
 	return &Result{RGBA: bitmap, AllGlyphsMissing: len(missing) > 0 && len(missing) == len(codepoints)}, nil
 }
 
-func drawLayout(ctx context.Context, layout *directwrite.IDWriteTextLayout, missing []directwrite.DWRITE_TEXT_RANGE, width, height int, originY, scale float32, ink color.RGBA) (*image.RGBA, error) {
+func (worker *renderer) drawLayout(ctx context.Context, layout *directwrite.IDWriteTextLayout, missing []directwrite.DWRITE_TEXT_RANGE, width, height int, originY, scale float32, ink color.RGBA) (*image.RGBA, error) {
 	pixelWidth := int(math.Ceil(float64(float32(max(1, width)) * scale)))
 	pixelHeight := int(math.Ceil(float64(float32(height) * scale)))
 	if float64(pixelWidth)*float64(pixelHeight)*4 > maxPreviewBitmapBytes {
 		return nil, localize.Errorf("预览尺寸过大，请减小字号或缩短文案", "Preview is too large. Reduce the font size or shorten the text.")
 	}
-	var unknown *win32.IUnknown
-	if err := com.CoCreateInstance(&imaging.CLSID_WICImagingFactory, nil, com.CLSCTX_INPROC_SERVER, &imaging.IID_IWICImagingFactory, &unknown); err != nil {
-		return nil, err
-	}
-	wic := (*imaging.IWICImagingFactory)(unsafe.Pointer(unknown))
-	defer wic.Release()
 	var pixels *imaging.IWICBitmap
-	if err := wic.CreateBitmap(uint32(pixelWidth), uint32(pixelHeight), &imaging.GUID_WICPixelFormat32bppPBGRA, imaging.WICBitmapCacheOnLoad, &pixels); err != nil {
+	if err := worker.wic.CreateBitmap(uint32(pixelWidth), uint32(pixelHeight), &imaging.GUID_WICPixelFormat32bppPBGRA, imaging.WICBitmapCacheOnLoad, &pixels); err != nil {
 		return nil, err
 	}
 	defer pixels.Release()
-	if err := direct2d.D2D1CreateFactory(direct2d.D2D1_FACTORY_TYPE_SINGLE_THREADED, &direct2d.IID_ID2D1Factory, nil, &unknown); err != nil {
-		return nil, err
-	}
-	factory := (*direct2d.ID2D1Factory)(unsafe.Pointer(unknown))
-	defer factory.Release()
 	properties := direct2d.D2D1_RENDER_TARGET_PROPERTIES{Type: direct2d.D2D1_RENDER_TARGET_TYPE_SOFTWARE, PixelFormat: common.D2D1_PIXEL_FORMAT{Format: dxgicommon.DXGI_FORMAT_B8G8R8A8_UNORM, AlphaMode: common.D2D1_ALPHA_MODE_PREMULTIPLIED}, DpiX: 96 * scale, DpiY: 96 * scale}
 	var target *direct2d.ID2D1RenderTarget
-	if err := factory.CreateWicBitmapRenderTarget(pixels, &properties, &target); err != nil {
+	if err := worker.draw.CreateWicBitmapRenderTarget(pixels, &properties, &target); err != nil {
 		return nil, err
 	}
 	defer target.Release()
@@ -334,8 +398,10 @@ func drawLayout(ctx context.Context, layout *directwrite.IDWriteTextLayout, miss
 	if err := pixels.CopyPixels(nil, uint32(bitmap.Stride), bitmap.Pix); err != nil {
 		return nil, err
 	}
-	for i := 0; i < len(bitmap.Pix); i += 4 {
-		bitmap.Pix[i], bitmap.Pix[i+2] = bitmap.Pix[i+2], bitmap.Pix[i]
+	if ink.R != ink.B {
+		for offset := 0; offset < len(bitmap.Pix); offset += 4 {
+			bitmap.Pix[offset], bitmap.Pix[offset+2] = bitmap.Pix[offset+2], bitmap.Pix[offset]
+		}
 	}
 	return bitmap, nil
 }
