@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"fontlens/internal/coverage"
 	"github.com/egoist/mygo"
@@ -117,6 +118,7 @@ func (a *appState) loadSettings() {
 }
 
 func (a *appState) saveSettings() {
+	a.savePreviewAt = time.Time{}
 	path := settingsPath()
 	if path == "" {
 		return

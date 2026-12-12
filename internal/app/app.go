@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"fontlens/internal/coverage"
 	"fontlens/internal/fonts"
@@ -81,6 +82,7 @@ type appState struct {
 	coverageQuery     string
 	coverageSplit     float32
 	previewText       string
+	savePreviewAt     time.Time
 	previewPreset     string
 	customPreviewText *string
 	previewOverrides  map[string]string
@@ -113,6 +115,13 @@ type appState struct {
 
 func (a *appState) view(c *ui.Context) {
 	animateTheme(c)
+	if !a.savePreviewAt.IsZero() {
+		if remaining := a.savePreviewAt.Sub(c.Now()); remaining > 0 {
+			c.After(remaining)
+		} else {
+			a.saveSettings()
+		}
+	}
 	if a.previewWanted == nil {
 		a.previewWanted = make(map[previewKey]bool)
 		a.previewSlots = make(map[previewSlot]bool)

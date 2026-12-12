@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"time"
 
 	"fontlens/internal/fonts"
 	"fontlens/internal/preview"
@@ -164,7 +165,9 @@ func (a *appState) previewToolbar(c *ui.Context) {
 				}
 				a.previewOverrides[a.previewPreset] = a.previewText
 			}
-			a.saveSettings()
+			const delay = 300 * time.Millisecond
+			a.savePreviewAt = c.Now().Add(delay)
+			c.After(delay)
 		}
 		labels := []string{a.t(customPreviewPreset, "Custom")}
 		keys := []string{customPreviewPreset}
