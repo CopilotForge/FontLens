@@ -8,7 +8,7 @@ On first launch, FontLens uses Simplified Chinese if Chinese is the first prefer
 
 Choose **All fonts** or **System fonts** in the sidebar. FontLens uses DirectWrite to enumerate system fonts, including fonts installed for the current user. Click **Add folder** to scan a folder and its subfolders, or right-click **Custom folders** to find the same action. The folder tree shows the number of fonts next to each node. Expand a folder to browse its children, or select it to list the faces in that folder and its subfolders. Use **Remove folder** from the context menu to remove a source from the index. The font files stay on disk.
 
-Added root folders have a solid folder icon with a house symbol and a bold label, with the full path below. Subfolders have an outlined icon. To change a root folder's label, right-click it, choose **Rename…**, enter a display name, and click **Save** or press Enter. FontLens saves the label and continues to use the original folder path.
+Added root folders have a solid folder icon with a house symbol and a bold label. Hover over the path below the label to see the full path. Subfolders have an outlined icon. To change a root folder's label, right-click it, choose **Rename…**, enter a display name, and click **Save** or press Enter. FontLens saves the label and continues to use the original folder path.
 
 During a scan, the sidebar shows the current source and the number of faces found. You can browse results as they arrive or click **Cancel scan**. If a source is unavailable, open **Read errors** to see the affected paths. Restore access and click **Refresh** to scan again.
 
@@ -18,15 +18,15 @@ The menu button to the left of the search box hides or shows the sidebar. Drag t
 
 Each row in the font list represents a font face. Within the current folder and format filter, FontLens shows the first face found for each full name, ignoring case and surrounding whitespace. Weights and styles with distinct full names appear separately. The sidebar counts distinct full names within each source or folder.
 
-The **Name** column prefers the Simplified Chinese family name, followed by another Chinese family name, a family name in another language, the full name, or the file name. When several faces share a name, the list shows a weight or style label where available. Hover over the name to see the full name and file format. The list starts in ascending order by displayed name. Faces with the same displayed name sort naturally by full name, so W2 comes before W10. Click **Name** to cycle through ascending, descending, and original order. Each change scrolls back to the top.
+The **Name** column prefers the Simplified Chinese family name, followed by another Chinese family name, a family name in another language, the full name, or the file name. When several faces share a name, the list shows a weight or style label where available. Select a row to see the full name and file format in **Overview**. The list starts in ascending order by displayed name. Faces with the same displayed name sort naturally by full name, so W2 comes before W10. Click **Name** to cycle through ascending, descending, and original order. Each change scrolls back to the top.
 
-The **Preview** column draws the family name using the exact face, preferring English and then Simplified Chinese. Check **Sample in list** to preview the first 32 characters of your text in each row. Details and comparisons use the full text. Missing glyphs appear as blanks. If the face has none of the requested glyphs, a message explains why the sample is empty.
+The **Preview** column always draws the family name using the exact face, preferring English and then Simplified Chinese. Editing the sample updates the details and comparison previews. Missing glyphs appear as blanks. If the face has none of the glyphs in your sample, a message explains why the sample is empty.
 
 Search matches the full name, family names recorded in the font in any language, and the file name. It accepts partial names, ignores case, and accepts file names with extensions. Use the format menu to filter by file type. The count beside the search field shows matches and the total in the selected scope. Sidebar counts stay unchanged. If the list has no matches, click **Clear filters** to clear both filters.
 
 Right-click a font row for these actions.
 
-- **Copy family name** copies the font's family name even when the list shows sample text.
+- **Copy family name** copies the name in the **Preview** column when the font supplies one.
 - **Copy font file** lets you paste the original file into a target folder in File Explorer. For TTC and OTC files, this copies the entire collection.
 - **Show font in File Explorer** opens the containing folder and selects the font file. It also works for system fonts.
 
