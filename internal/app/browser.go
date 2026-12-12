@@ -253,7 +253,8 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				a.rebuild()
 				a.table.ScrollTo(0, ui.Start)
 			}
-			if ui.Button(c, fmt.Sprintf(a.t("对比 (%d)", "Compare (%d)"), len(a.compareIDs))).Clicked() && len(a.compareIDs) >= 2 {
+			compare := fmt.Sprintf(a.t("对比 (%d)", "Compare (%d)"), len(a.compareIDs))
+			if ui.Button(c, compare).Disabled(len(a.compareIDs) < 2).Tooltip(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
 				a.comparePage = true
 			}
 			filterLabel := a.t("全部格式", "All formats")
@@ -358,15 +359,17 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				face := a.rows[row]
 				cell := ui.Row(c).Fill().AlignItems(ui.Center).Children(func() {
 					if column == 0 {
-						checked := slices.Contains(a.compareIDs, face.ID())
-						if ui.Checkbox(c, &checked, "").Changed() {
+						id := face.ID()
+						checked := slices.Contains(a.compareIDs, id)
+						label := a.t("对比 ", "Compare ") + a.fontName(face)
+						if ui.Checkbox(c, &checked, "").Label(label).Tooltip(label).Changed() {
 							if checked && len(a.compareIDs) < 4 {
-								a.compareIDs = append(a.compareIDs, face.ID())
+								a.compareIDs = append(a.compareIDs, id)
 								a.compareLimit = false
 							} else if checked {
 								a.compareLimit = true
 							} else {
-								a.compareIDs = slices.DeleteFunc(a.compareIDs, func(id string) bool { return id == face.ID() })
+								a.compareIDs = slices.DeleteFunc(a.compareIDs, func(selected string) bool { return selected == id })
 								a.compareLimit = false
 							}
 						}

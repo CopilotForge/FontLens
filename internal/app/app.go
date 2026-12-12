@@ -133,6 +133,9 @@ func (a *appState) view(c *ui.Context) {
 		a.previewScale = float32(hidpi.GetDpiForWindow(foundation.HWND(a.window.NativeHandle()))) / 96
 	}
 	defer a.cancelPreviews(a.previewWanted)
+	if len(a.compareIDs) == 0 {
+		a.comparePage = false
+	}
 	if a.comparePage {
 		a.compareView(c)
 		return

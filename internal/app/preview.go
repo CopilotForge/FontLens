@@ -142,6 +142,7 @@ func (a *appState) compareView(c *ui.Context) {
 								ui.Text(c, a.fontName(face)).FontSize(18).Bold().Grow(1)
 								if ui.Button(c, a.t("移除", "Remove")).Clicked() {
 									a.compareIDs = slices.DeleteFunc(a.compareIDs, func(id string) bool { return id == face.ID() })
+									a.compareLimit = false
 								}
 							})
 							ui.Textf(c, a.t("%s · 面 %d", "%s · Face %d"), face.Path, face.Index+1).SingleLine().TextColor(c.Theme().TextMuted)
