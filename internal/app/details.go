@@ -237,6 +237,7 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 							break
 						}
 					}
+					c.AnimationFrame()
 				}
 			}
 			for _, axis := range face.Axes {
@@ -247,13 +248,12 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 				ui.Textf(c, "%s (%s) · %.1f–%.1f", name, axis.Tag, axis.Minimum, axis.Maximum)
 				value := a.axisValues[face.ID()][axis.Tag]
 				ui.Row(c).Gap(8).Children(func() {
-					if ui.Slider(c, &value, float64(axis.Minimum), float64(axis.Maximum)).Grow(1).Changed() {
+					sliderChanged := ui.Slider(c, &value, float64(axis.Minimum), float64(axis.Maximum)).Grow(1).Label(name).Changed()
+					inputChanged := ui.NumberInput(c, &value, float64(axis.Minimum), float64(axis.Maximum), 1).Width(132).Label(name).Changed()
+					if sliderChanged || inputChanged {
 						a.axisValues[face.ID()][axis.Tag] = value
 						delete(a.selectedInstance, face.ID())
-					}
-					if ui.NumberInput(c, &value, float64(axis.Minimum), float64(axis.Maximum), 1).Width(90).Changed() {
-						a.axisValues[face.ID()][axis.Tag] = value
-						delete(a.selectedInstance, face.ID())
+						c.AnimationFrame()
 					}
 				})
 			}
@@ -262,6 +262,7 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 					a.axisValues[face.ID()][axis.Tag] = float64(axis.Default)
 				}
 				delete(a.selectedInstance, face.ID())
+				c.AnimationFrame()
 			}
 			ui.Divider(c)
 		}
