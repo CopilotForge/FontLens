@@ -480,27 +480,10 @@ func (a *appState) browser(c *ui.Context, width float32) {
 		first, last := a.table.Visible()
 		first = min(max(0, first), len(a.rows))
 		end := min(max(first, last+1), len(a.rows))
-		sample := a.previewText
-		if a.listSample {
-			remaining := 32
-			for offset := range sample {
-				if remaining == 0 {
-					sample = sample[:offset]
-					break
-				}
-				remaining--
-			}
-		}
-		listText := func(face fonts.Entry) string {
-			if a.listSample {
-				return sample
-			}
-			return face.Family
-		}
 		rowHeight := max(44, int(math.Ceil(float64(a.previewSize*1.4))))
 		for _, entry := range a.rows[first:end] {
-			if text := listText(entry.Entry); text != "" {
-				a.syncPreview(c, entry.Entry, text, a.previewSize, 0, rowHeight)
+			if entry.Family != "" {
+				a.syncPreview(c, entry.Entry, entry.Family, a.previewSize, 0, rowHeight)
 			}
 		}
 		tablePane := ui.Themed(c, &listTheme).Grow(1).Margin(0, -padding, -padding, 0)
@@ -545,12 +528,10 @@ func (a *appState) browser(c *ui.Context, width float32) {
 								ui.Text(c, style).FontSize(12).SingleLine().MaxWidth(96).TextColor(ink).Tooltip(a.fontName(face))
 							}
 						}
-					} else if !a.listSample && face.Family == "" {
+					} else if face.Family == "" {
 						ui.Text(c, a.t("Family Name 未提供", "Family Name unavailable")).TextColor(c.Theme().TextMuted).SingleLine()
-					} else if text := listText(face); text != "" {
-						a.previewTextView(c, face, text, a.previewSize, 0, rowHeight).Tooltip(text)
 					} else {
-						ui.Box(c).Height(float32(rowHeight))
+						a.previewTextView(c, face, face.Family, a.previewSize, 0, rowHeight)
 					}
 				})
 				if row == len(a.rows)-1 {

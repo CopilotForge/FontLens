@@ -213,16 +213,6 @@ func (a *appState) previewToolbar(c *ui.Context, width float32) {
 		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(fieldWidth).Label(a.t("行距 (×)", "Spacing (×)")).Changed() {
 			a.previewLineHeight = float32(spacing)
 		}
-		if !a.comparePage {
-			ui.Box(c).Grow(1)
-			label := a.t("列表使用文案", "Sample in list")
-			if width < 490 {
-				label = a.t("文案", "Sample")
-			}
-			if ui.Checkbox(c, &a.listSample, label).Tooltip(a.t("在列表中预览输入的文案，关闭后显示家族名", "Show sample text in the list instead of family names")).Changed() {
-				a.saveSettings()
-			}
-		}
 	})
 }
 
@@ -365,7 +355,7 @@ func (a *appState) pruneFamilyPreviews() {
 			return false
 		}
 		entry := a.browserEntries[index]
-		return a.matches[entry.key] == entry && (a.listSample || entry.Family != "") && entry.Size == slot.size && entry.Modified == slot.modified
+		return a.matches[entry.key] == entry && entry.Family != "" && entry.Size == slot.size && entry.Modified == slot.modified
 	}
 	for key, item := range a.familyPreviews.recent {
 		if !retained(key.slot) {
@@ -438,7 +428,7 @@ func (a *appState) previewTextView(c *ui.Context, face fonts.Entry, sample strin
 	if item := cache.recent[key]; item != nil {
 		cache.touch(key)
 		entry := item.Value.(cachedBitmap)
-		if (width > 0 || a.listSample) && entry.allGlyphsMissing {
+		if width > 0 && entry.allGlyphsMissing {
 			delete(a.previewLast, slot)
 			return ui.Text(c, a.t("当前字体不含这段文字的字形", "This font has no glyphs for the preview text")).TextColor(c.Theme().TextMuted)
 		}

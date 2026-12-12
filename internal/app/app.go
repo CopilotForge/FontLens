@@ -69,7 +69,6 @@ type appState struct {
 	faces            []fonts.Entry
 	browserIndex
 	familyCounts      map[string]int
-	listSample        bool
 	browserBusy       bool
 	browserQueued     bool
 	browserReset      bool

@@ -28,7 +28,6 @@ type settings struct {
 	CoverageSplit         float32               `json:"coverageSplit,omitempty"`
 	TableWidths           map[string]float32    `json:"tableWidths,omitempty"`
 	PreviewPreset         string                `json:"previewPreset"`
-	ListSample            bool                  `json:"listSample,omitempty"`
 	CustomPreviewText     *string               `json:"customPreviewText,omitempty"`
 	CustomPreviewOverride *string               `json:"customPreviewOverride,omitempty"`
 	PreviewOverrides      map[string]string     `json:"previewOverrides,omitempty"`
@@ -83,7 +82,6 @@ func (a *appState) loadSettings() {
 			a.languageOverride = saved.Language
 		}
 		a.previewOverrides = saved.PreviewOverrides
-		a.listSample = saved.ListSample
 		if saved.PreviewPreset != "" {
 			a.previewPreset = saved.PreviewPreset
 		}
@@ -156,7 +154,7 @@ func (a *appState) saveSettings() {
 		LeftWidth: a.leftWidth, CenterWidth: a.centerWidth,
 		CoverageSplit: a.coverageSplit,
 		TableWidths:   maps.Clone(a.table.Columns.Widths),
-		PreviewPreset: a.previewPreset, ListSample: a.listSample, CustomPreviewOverride: a.customPreviewText, PreviewOverrides: maps.Clone(a.previewOverrides),
+		PreviewPreset: a.previewPreset, CustomPreviewOverride: a.customPreviewText, PreviewOverrides: maps.Clone(a.previewOverrides),
 	}
 	if a.settingsQueue == nil {
 		a.settingsQueue = make(chan settings, 1)
