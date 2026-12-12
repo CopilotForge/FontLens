@@ -79,6 +79,9 @@ type appState struct {
 	dirs              map[string][]string
 	errors            []error
 	scanning          bool
+	scanSource        string
+	scanCount         int
+	unavailable       map[string]bool
 	cancelScan        context.CancelFunc
 	scanID            int
 	showErrors        bool

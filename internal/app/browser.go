@@ -406,7 +406,11 @@ func (a *appState) browser(c *ui.Context, width float32) {
 					ui.Text(c, a.t("正在加载字体…", "Loading fonts…")).TextColor(c.Theme().TextMuted)
 					return
 				}
-				ui.Text(c, a.t("当前目录没有可用字体", "No fonts available in this folder")).Bold()
+				if a.unavailable[a.scope] {
+					ui.Text(c, a.t("文件夹不可访问，请检查路径或连接", "Folder unavailable. Check the path or connection.")).Bold()
+				} else {
+					ui.Text(c, a.t("当前目录没有可用字体", "No fonts available in this folder")).Bold()
+				}
 				if ui.Button(c, a.t("添加文件夹", "Add folder")).Clicked() {
 					a.chooseFolder()
 				}

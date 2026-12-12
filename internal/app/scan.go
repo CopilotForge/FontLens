@@ -131,12 +131,15 @@ func (a *appState) refresh() {
 	a.scanID++
 	current := a.scanID
 	a.scanning = true
+	a.scanSource, a.scanCount = "", 0
+	a.unavailable = make(map[string]bool)
 	if a.faceIndex == nil {
 		a.faceIndex = make(map[string]int)
 		a.familyCounts = make(map[string]int)
 	}
 	a.dirs = make(map[string][]string)
 	a.errors = nil
+	a.showErrors = false
 	if a.systemIDs == nil {
 		a.systemIDs = make(map[string]bool)
 	}
@@ -162,6 +165,8 @@ func (a *appState) refresh() {
 		batch := make([]scanFace, 0, 512)
 		var directories []string
 		var messages []error
+		var source string
+		var unavailable []string
 		lastFlush := time.Now()
 		var lastRebuild time.Time
 		flush := func() {
@@ -169,12 +174,18 @@ func (a *appState) refresh() {
 				return
 			}
 			ready, dirs, errors := batch, directories, messages
+			currentSource, found, missing := source, len(seen), unavailable
+			unavailable = nil
 			totals := maps.Clone(counts.totals)
 			done := make(chan struct{})
 			a.window.Update(func() {
 				defer close(done)
 				if current != a.scanID || ctx.Err() != nil {
 					return
+				}
+				a.scanSource, a.scanCount = currentSource, found
+				for _, root := range missing {
+					a.unavailable[root] = true
 				}
 				for scope, total := range totals {
 					a.scopeCounts[scope] = max(a.scopeCounts[scope], total)
@@ -289,8 +300,11 @@ func (a *appState) refresh() {
 			if ctx.Err() != nil {
 				break
 			}
-			if _, err := os.Stat(root); err != nil {
-				report(fmt.Errorf("%s: %w", root, err))
+			source = root
+			if info, err := os.Stat(root); err != nil || !info.IsDir() {
+				unavailable = append(unavailable, root)
+				report(localize.Errorf("文件夹不可访问: %s", "Folder unavailable: %s", root))
+				flush()
 				continue
 			}
 			_ = reader.scan(ctx, root, func(path string) bool {

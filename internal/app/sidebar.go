@@ -125,10 +125,15 @@ func (a *appState) sidebar(c *ui.Context) {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 						ui.Text(c, label).FontSize(13).Bold().SingleLine().Tooltip(label)
 						ink := c.Theme().TextMuted
+						subtitle := node
+						if a.unavailable[node] {
+							subtitle = a.t("不可访问 · ", "Unavailable · ") + node
+							ink = c.Theme().Danger
+						}
 						if node == a.scope {
 							ink = c.Theme().AccentText
 						}
-						ui.Text(c, node).FontSize(12).TextColor(ink).SingleLine().Tooltip(node)
+						ui.Text(c, subtitle).FontSize(12).TextColor(ink).SingleLine().Tooltip(node)
 					})
 				} else {
 					ui.Text(c, label).FontSize(12).SingleLine().Grow(1).MinWidth(0).Tooltip(label)
@@ -160,7 +165,15 @@ func (a *appState) sidebar(c *ui.Context) {
 			a.saveSettings()
 		}
 		if a.scanning {
-			ui.Text(c, a.t("正在扫描…", "Scanning…")).TextColor(c.Theme().TextMuted)
+			source := a.t("系统字体", "System fonts")
+			if a.scanSource != "" {
+				source = a.folderName(a.scanSource)
+			}
+			ui.Column(c).Gap(4).Children(func() {
+				ui.Textf(c, a.t("正在扫描 · 已发现 %d 个字体面", "Scanning · %d faces found"), a.scanCount).FontSize(12)
+				ui.Text(c, source).FontSize(12).SingleLine().Tooltip(a.scanSource).TextColor(c.Theme().TextMuted)
+				ui.Progress(c, -1).Height(3).Label(source)
+			})
 			if ui.Button(c, a.t("取消扫描", "Cancel scan")).Clicked() {
 				a.cancelScan()
 			}
@@ -168,12 +181,10 @@ func (a *appState) sidebar(c *ui.Context) {
 		if len(a.errors) > 0 && ui.Button(c, fmt.Sprintf(a.t("读取错误 (%d)", "Read errors (%d)"), len(a.errors))).Clicked() {
 			a.showErrors = !a.showErrors
 		}
-		if a.showErrors {
-			ui.Scroll(c).Height(160).MarginEnd(-sidePadding).PaddingEnd(sidePadding).Children(func() {
-				for _, err := range a.errors {
-					ui.Text(c, a.errorText(err)).FontSize(12)
-				}
-			})
+		if a.showErrors && len(a.errors) > 0 {
+			ui.List(c, nil, len(a.errors), func(index int) {
+				ui.Text(c, a.errorText(a.errors[index])).FontSize(12).Padding(4, 0)
+			}).Height(160).MarginEnd(-sidePadding).PaddingEnd(sidePadding)
 		}
 		ui.Row(c).Gap(6).Children(func() {
 			refresh := a.t("刷新", "Refresh")
