@@ -78,14 +78,16 @@ func (index *browserIndex) extend(faces []fonts.Entry) {
 	}
 	nameOrder := collate.New(language.Chinese, collate.IgnoreCase, collate.Numeric)
 	var buffer collate.Buffer
-	added := make([]*browserEntry, 0, len(faces))
-	for _, face := range faces {
+	batch := make([]browserEntry, len(faces))
+	added := make([]*browserEntry, len(faces))
+	for position, face := range faces {
 		names := make([]string, 0, len(face.FamilyNames)+2)
 		names = append(names, strings.ToLower(face.FullName), strings.ToLower(filepath.Base(face.Path)))
 		for _, name := range face.FamilyNames {
 			names = append(names, strings.ToLower(name))
 		}
-		entry := &browserEntry{Entry: face, id: face.ID(), key: fontNameKey(face), searchNames: names}
+		entry := &batch[position]
+		*entry = browserEntry{Entry: face, id: face.ID(), key: fontNameKey(face), searchNames: names}
 		buffer.Reset()
 		entry.order = bytes.Clone(nameOrder.KeyFromString(&buffer, face.DisplayName()))
 		entry.fullOrder = entry.order
@@ -93,7 +95,7 @@ func (index *browserIndex) extend(faces []fonts.Entry) {
 			buffer.Reset()
 			entry.fullOrder = bytes.Clone(nameOrder.KeyFromString(&buffer, face.FullName))
 		}
-		added = append(added, entry)
+		added[position] = entry
 	}
 	index.browserEntries = append(index.browserEntries, added...)
 	slices.SortFunc(added, compareNames)
