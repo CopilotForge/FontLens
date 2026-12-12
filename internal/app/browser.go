@@ -46,6 +46,7 @@ type browserEntry struct {
 	id, key     string
 	searchNames []string
 	order       []byte
+	fullOrder   []byte
 	inResults   bool
 }
 
@@ -58,7 +59,7 @@ func (a *appState) rebuild() {
 	}
 	clear(a.browserEntries[len(a.faces):])
 	a.browserEntries = a.browserEntries[:len(a.faces)]
-	ordered := make([]int, 0, len(a.faces))
+	reorder := len(a.browserOrder) != len(a.faces) || a.browserOrderMode != a.sortMode
 	var nameOrder *collate.Collator
 	var buffer collate.Buffer
 	for i, face := range a.faces {
@@ -70,6 +71,19 @@ func (a *appState) rebuild() {
 				names = append(names, strings.ToLower(name))
 			}
 			*entry = browserEntry{face: face, id: face.ID(), key: fontNameKey(face), searchNames: names}
+			reorder = true
+		}
+		if a.sortMode != 0 && entry.order == nil {
+			if nameOrder == nil {
+				nameOrder = collate.New(language.Chinese, collate.IgnoreCase, collate.Numeric)
+			}
+			buffer.Reset()
+			entry.order = bytes.Clone(nameOrder.KeyFromString(&buffer, face.DisplayName()))
+			entry.fullOrder = entry.order
+			if face.FullName != face.DisplayName() {
+				buffer.Reset()
+				entry.fullOrder = bytes.Clone(nameOrder.KeyFromString(&buffer, face.FullName))
+			}
 		}
 		entry.inResults = false
 		if (a.format == "" || face.Format == a.format) && slices.ContainsFunc(entry.searchNames, matches) && a.inScope(entry) {
@@ -78,39 +92,43 @@ func (a *appState) rebuild() {
 			}
 			seen[entry.key] = struct{}{}
 			entry.inResults = true
-			if a.sortMode != 0 && entry.order == nil {
-				if nameOrder == nil {
-					nameOrder = collate.New(language.Chinese, collate.IgnoreCase, collate.Numeric)
-				}
-				buffer.Reset()
-				entry.order = bytes.Clone(nameOrder.KeyFromString(&buffer, face.DisplayName()))
-			}
-			ordered = append(ordered, i)
 		}
 	}
-	if a.sortMode != 0 {
-		slices.SortStableFunc(ordered, func(leftIndex, rightIndex int) int {
+	if reorder {
+		a.browserOrderMode = a.sortMode
+		if a.sortMode == 0 || len(a.browserOrder) > len(a.faces) {
+			a.browserOrder = a.browserOrder[:0]
+		}
+		for len(a.browserOrder) < len(a.faces) {
+			a.browserOrder = append(a.browserOrder, len(a.browserOrder))
+		}
+	}
+	if reorder && a.sortMode != 0 {
+		slices.SortFunc(a.browserOrder, func(leftIndex, rightIndex int) int {
 			left, right := &a.browserEntries[leftIndex], &a.browserEntries[rightIndex]
 			order := bytes.Compare(left.order, right.order)
 			if order == 0 {
-				order = strings.Compare(strings.ToLower(left.face.Path), strings.ToLower(right.face.Path))
+				order = bytes.Compare(left.fullOrder, right.fullOrder)
 			}
 			if order == 0 {
-				order = left.face.Index - right.face.Index
+				order = strings.Compare(left.id, right.id)
 			}
-			if a.sortMode == 2 && !strings.EqualFold(left.face.DisplayName(), right.face.DisplayName()) {
+			if a.sortMode == 2 {
 				return -order
 			}
 			return order
 		})
 	}
-	if len(ordered) < len(a.rows) {
-		clear(a.rows[len(ordered):])
+	if len(seen) < len(a.rows) {
+		clear(a.rows[len(seen):])
 	}
 	a.rows = a.rows[:0]
 	a.selectedRow = -1
-	for _, index := range ordered {
+	for _, index := range a.browserOrder {
 		entry := &a.browserEntries[index]
+		if !entry.inResults {
+			continue
+		}
 		if a.selectedID != "" && entry.id == a.selectedID {
 			a.selectedRow = len(a.rows)
 		}
@@ -233,6 +251,7 @@ func (a *appState) browser(c *ui.Context, width float32) {
 		ui.Row(c).Gap(8).Children(func() {
 			if ui.SearchField(c, &a.query).Placeholder(a.t("搜索字体全名、家族名或文件名", "Search by font name, family, or file name")).Grow(1).Changed() {
 				a.rebuild()
+				a.table.ScrollTo(0, ui.Start)
 			}
 			if ui.Button(c, fmt.Sprintf(a.t("对比 (%d)", "Compare (%d)"), len(a.compareIDs))).Clicked() && len(a.compareIDs) >= 2 {
 				a.comparePage = true

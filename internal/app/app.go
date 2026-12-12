@@ -59,6 +59,8 @@ type appState struct {
 	sortSeen          ui.SortOrder
 	faces             []fonts.Entry
 	browserEntries    []browserEntry
+	browserOrder      []int
+	browserOrderMode  int
 	faceIndex         map[string]int
 	systemIDs         map[string]bool
 	scopeCounts       map[string]int

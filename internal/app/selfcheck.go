@@ -220,6 +220,26 @@ func checkScopeCounts() error {
 }
 
 func checkNameSorting() error {
+	weights := appState{scope: "all", sortMode: 1, faces: []fonts.Entry{
+		{Path: "w10.ttf", FullName: "Example W10", ListName: "Example"},
+		{Path: "w2.ttf", FullName: "Example W2", ListName: "Example"},
+	}}
+	weights.rebuild()
+	if weights.rows[0].FullName != "Example W2" {
+		return fmt.Errorf("family weights are not in natural order")
+	}
+	weights.faces = append(weights.faces, fonts.Entry{Path: "w1.ttf", FullName: "Example W1", ListName: "Example"})
+	weights.query = "w1"
+	weights.rebuild()
+	if len(weights.rows) != 2 || weights.rows[0].FullName != "Example W1" {
+		return fmt.Errorf("new weight missing from filtered order")
+	}
+	weights.query = ""
+	weights.sortMode = 0
+	weights.rebuild()
+	if weights.rows[0].FullName != "Example W10" {
+		return fmt.Errorf("original font order was not restored")
+	}
 	for _, names := range [][2]string{{"Font 10", "font 2"}, {"字体 10", "字体 2"}, {"École 10", "école 2"}, {"Font 2", "font 02"}} {
 		app := appState{scope: "all", faces: []fonts.Entry{
 			{Path: "b.ttf", FullName: names[0]},
