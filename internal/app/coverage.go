@@ -349,9 +349,9 @@ func (a *appState) coverageCard(c *ui.Context, defaults, visible []coverage.Row,
 	row := visible[index]
 	theme := c.Theme()
 	target := ui.Column(c).Padding(4, 0)
-	draggable := row.ID != "" && len(visible) > 1 && a.detailLoading == nil && len(a.coverageLoading) == 0
+	showHandle := row.ID != "" && len(visible) > 1
 	background, border := theme.Surface, theme.Border
-	if draggable {
+	if showHandle && a.detailLoading == nil && len(a.coverageLoading) == 0 {
 		target.Drag(charsetDrag(row.ID)).Cursor(ui.CursorGrab)
 		if target.Dragging() {
 			target.Cursor(ui.CursorGrabbing)
@@ -382,7 +382,7 @@ func (a *appState) coverageCard(c *ui.Context, defaults, visible []coverage.Row,
 	}
 	target.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(9).Padding(8, 10).Radius(8).Border(1, border).Background(background).Children(func() {
-			if draggable {
+			if showHandle {
 				ui.Box(c).Size(10, 18).Shrink(0).Tooltip(a.t("拖动卡片调整字表顺序", "Drag this card to reorder character sets")).Draw(func(painter *ui.Painter, bounds ui.Rect) {
 					for dot := range 6 {
 						left := bounds.X + float32(dot%2)*5 + 1
