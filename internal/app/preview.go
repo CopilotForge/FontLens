@@ -438,7 +438,7 @@ func (a *appState) previewTextView(c *ui.Context, face fonts.Entry, sample strin
 	if item := cache.recent[key]; item != nil {
 		cache.touch(key)
 		entry := item.Value.(cachedBitmap)
-		if width > 0 && entry.allGlyphsMissing {
+		if (width > 0 || a.listSample) && entry.allGlyphsMissing {
 			delete(a.previewLast, slot)
 			return ui.Text(c, a.t("当前字体不含这段文字的字形", "This font has no glyphs for the preview text")).TextColor(c.Theme().TextMuted)
 		}
