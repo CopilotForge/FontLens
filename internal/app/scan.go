@@ -182,10 +182,16 @@ func (a *appState) refresh() {
 					face, id := item.face, item.id
 					index, exists := a.faceIndex[id]
 					if item.system {
+						if exists && !a.systemIDs[id] {
+							a.browserReset = true
+						}
 						a.systemIDs[id] = true
 					}
 					if exists {
-						a.faces[index] = face
+						if !a.faces[index].Equal(face) {
+							a.faces[index] = face
+							a.browserReset = true
+						}
 					} else {
 						a.faceIndex[id] = len(a.faces)
 						a.faces = append(a.faces, face)
@@ -316,6 +322,7 @@ func (a *appState) refresh() {
 		a.window.Update(func() {
 			if current == a.scanID {
 				if ctx.Err() == nil && len(seen) != len(a.faces) {
+					a.browserReset = true
 					a.faces = slices.DeleteFunc(a.faces, func(face fonts.Entry) bool {
 						_, exists := seen[face.ID()]
 						return !exists
@@ -326,6 +333,9 @@ func (a *appState) refresh() {
 					}
 				}
 				if ctx.Err() == nil {
+					if len(a.systemIDs) != len(systemIDs) {
+						a.browserReset = true
+					}
 					a.systemIDs = systemIDs
 					a.scopeCounts = counts.totals
 					a.compareIDs = slices.DeleteFunc(a.compareIDs, func(id string) bool {
@@ -341,7 +351,6 @@ func (a *appState) refresh() {
 				a.scanning = false
 				a.cancelScan = nil
 				a.rebuild()
-				a.pruneFamilyPreviews()
 			}
 		})
 	}()

@@ -3,10 +3,12 @@ package app
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"fontlens/internal/fonts"
@@ -18,21 +20,25 @@ import (
 	"golang.org/x/text/language"
 )
 
-func (a *appState) inScope(entry *browserEntry) bool {
-	switch a.scope {
+type browserFilter struct {
+	scope, query, format string
+}
+
+func (filter browserFilter) inScope(entry *browserEntry, sources []string, system map[string]bool) bool {
+	switch filter.scope {
 	case "all":
 		return true
 	case "system":
-		return a.systemIDs[entry.id]
+		return system[entry.id]
 	case "custom":
-		for _, root := range a.sources {
-			if within(root, entry.face.Path) {
+		for _, root := range sources {
+			if within(root, entry.Path) {
 				return true
 			}
 		}
 		return false
 	default:
-		return within(a.scope, entry.face.Path)
+		return within(filter.scope, entry.Path)
 	}
 }
 
@@ -42,102 +48,170 @@ func within(root, path string) bool {
 }
 
 type browserEntry struct {
-	face        fonts.Entry
+	fonts.Entry
 	id, key     string
 	searchNames []string
 	order       []byte
 	fullOrder   []byte
-	inResults   bool
 }
 
-func (a *appState) rebuild() {
-	seen := make(map[string]struct{})
-	query := strings.ToLower(a.query)
-	matches := func(name string) bool { return strings.Contains(name, query) }
-	for len(a.browserEntries) < len(a.faces) {
-		a.browserEntries = append(a.browserEntries, browserEntry{})
+type browserIndex struct {
+	browserEntries []*browserEntry
+	ordered        []*browserEntry
+	filter         browserFilter
+	matches        map[string]*browserEntry
+}
+
+func compareNames(left, right *browserEntry) int {
+	if order := bytes.Compare(left.order, right.order); order != 0 {
+		return order
 	}
-	clear(a.browserEntries[len(a.faces):])
-	a.browserEntries = a.browserEntries[:len(a.faces)]
-	reorder := len(a.browserOrder) != len(a.faces) || a.browserOrderMode != a.sortMode
-	var nameOrder *collate.Collator
+	if order := bytes.Compare(left.fullOrder, right.fullOrder); order != 0 {
+		return order
+	}
+	return strings.Compare(left.id, right.id)
+}
+
+func (index *browserIndex) extend(faces []fonts.Entry) {
+	if len(faces) == 0 {
+		return
+	}
+	nameOrder := collate.New(language.Chinese, collate.IgnoreCase, collate.Numeric)
 	var buffer collate.Buffer
-	for i, face := range a.faces {
-		entry := &a.browserEntries[i]
-		if entry.id == "" || !entry.face.Equal(face) {
-			names := make([]string, 0, len(face.FamilyNames)+2)
-			names = append(names, strings.ToLower(face.FullName), strings.ToLower(filepath.Base(face.Path)))
-			for _, name := range face.FamilyNames {
-				names = append(names, strings.ToLower(name))
-			}
-			*entry = browserEntry{face: face, id: face.ID(), key: fontNameKey(face), searchNames: names}
-			reorder = true
+	added := make([]*browserEntry, 0, len(faces))
+	for _, face := range faces {
+		names := make([]string, 0, len(face.FamilyNames)+2)
+		names = append(names, strings.ToLower(face.FullName), strings.ToLower(filepath.Base(face.Path)))
+		for _, name := range face.FamilyNames {
+			names = append(names, strings.ToLower(name))
 		}
-		if a.sortMode != 0 && entry.order == nil {
-			if nameOrder == nil {
-				nameOrder = collate.New(language.Chinese, collate.IgnoreCase, collate.Numeric)
-			}
+		entry := &browserEntry{Entry: face, id: face.ID(), key: fontNameKey(face), searchNames: names}
+		buffer.Reset()
+		entry.order = bytes.Clone(nameOrder.KeyFromString(&buffer, face.DisplayName()))
+		entry.fullOrder = entry.order
+		if face.FullName != face.DisplayName() {
 			buffer.Reset()
-			entry.order = bytes.Clone(nameOrder.KeyFromString(&buffer, face.DisplayName()))
-			entry.fullOrder = entry.order
-			if face.FullName != face.DisplayName() {
-				buffer.Reset()
-				entry.fullOrder = bytes.Clone(nameOrder.KeyFromString(&buffer, face.FullName))
-			}
+			entry.fullOrder = bytes.Clone(nameOrder.KeyFromString(&buffer, face.FullName))
 		}
-		entry.inResults = false
-		if (a.format == "" || face.Format == a.format) && slices.ContainsFunc(entry.searchNames, matches) && a.inScope(entry) {
-			if _, exists := seen[entry.key]; exists {
-				continue
-			}
-			seen[entry.key] = struct{}{}
-			entry.inResults = true
-		}
+		added = append(added, entry)
 	}
-	if reorder {
-		a.browserOrderMode = a.sortMode
-		if a.sortMode == 0 || len(a.browserOrder) > len(a.faces) {
-			a.browserOrder = a.browserOrder[:0]
-		}
-		for len(a.browserOrder) < len(a.faces) {
-			a.browserOrder = append(a.browserOrder, len(a.browserOrder))
+	index.browserEntries = append(index.browserEntries, added...)
+	slices.SortFunc(added, compareNames)
+	previous := index.ordered
+	merged := make([]*browserEntry, 0, len(index.browserEntries))
+	for len(previous) > 0 && len(added) > 0 {
+		if compareNames(previous[0], added[0]) <= 0 {
+			merged = append(merged, previous[0])
+			previous = previous[1:]
+		} else {
+			merged = append(merged, added[0])
+			added = added[1:]
 		}
 	}
-	if reorder && a.sortMode != 0 {
-		slices.SortFunc(a.browserOrder, func(leftIndex, rightIndex int) int {
-			left, right := &a.browserEntries[leftIndex], &a.browserEntries[rightIndex]
-			order := bytes.Compare(left.order, right.order)
-			if order == 0 {
-				order = bytes.Compare(left.fullOrder, right.fullOrder)
-			}
-			if order == 0 {
-				order = strings.Compare(left.id, right.id)
-			}
-			if a.sortMode == 2 {
-				return -order
-			}
-			return order
-		})
+	index.ordered = append(append(merged, previous...), added...)
+}
+
+func (index *browserIndex) results(added []fonts.Entry, filter browserFilter, mode int, sources []string, system map[string]bool) []*browserEntry {
+	start := len(index.browserEntries)
+	index.extend(added)
+	if index.matches == nil || index.filter != filter {
+		start = 0
+		index.filter = filter
+		if index.matches == nil {
+			index.matches = make(map[string]*browserEntry, len(index.browserEntries))
+		} else {
+			clear(index.matches)
+		}
 	}
-	if len(seen) < len(a.rows) {
-		clear(a.rows[len(seen):])
+	matches := func(name string) bool { return strings.Contains(name, filter.query) }
+	for _, entry := range index.browserEntries[start:] {
+		if (filter.format == "" || entry.Format == filter.format) && index.matches[entry.key] == nil &&
+			(filter.query == "" || slices.ContainsFunc(entry.searchNames, matches)) && filter.inScope(entry, sources, system) {
+			index.matches[entry.key] = entry
+		}
 	}
-	a.rows = a.rows[:0]
+	order := index.ordered
+	if mode == 0 {
+		order = index.browserEntries
+	}
+	rows := make([]*browserEntry, 0, len(index.matches))
+	for _, entry := range order {
+		if index.matches[entry.key] == entry {
+			rows = append(rows, entry)
+		}
+	}
+	if mode == 2 {
+		slices.Reverse(rows)
+	}
+	return rows
+}
+
+func (a *appState) currentFilter() browserFilter {
+	return browserFilter{a.scope, strings.ToLower(a.query), a.format}
+}
+
+func (a *appState) applyRows(rows []*browserEntry) {
+	a.rows = rows
 	a.selectedRow = -1
-	for _, index := range a.browserOrder {
-		entry := &a.browserEntries[index]
-		if !entry.inResults {
-			continue
-		}
-		if a.selectedID != "" && entry.id == a.selectedID {
-			a.selectedRow = len(a.rows)
-		}
-		a.rows = append(a.rows, entry.face)
+	if a.selectedID != "" {
+		a.selectedRow = slices.IndexFunc(rows, func(entry *browserEntry) bool { return entry.id == a.selectedID })
 	}
 	if a.selectedRow < 0 {
 		a.selectedID = ""
 		a.releaseDetails()
 	}
+	if a.scrollResults {
+		a.table.ScrollTo(0, ui.Start)
+		a.scrollResults = false
+	}
+}
+
+func (a *appState) rebuild() {
+	if a.browserBusy {
+		a.browserQueued = true
+		return
+	}
+	if a.window == nil {
+		for position, entry := range a.browserEntries {
+			if position >= len(a.faces) || !entry.Equal(a.faces[position]) {
+				a.browserReset = true
+				break
+			}
+		}
+	}
+	if a.browserReset {
+		a.browserIndex = browserIndex{}
+		a.browserReset = false
+	}
+	filter, mode := a.currentFilter(), a.sortMode
+	added := a.faces[len(a.browserEntries):]
+	if a.window == nil {
+		a.applyRows(a.results(added, filter, mode, a.sources, a.systemIDs))
+		return
+	}
+	added = slices.Clone(added)
+	sources := slices.Clone(a.sources)
+	var system map[string]bool
+	if filter.scope == "system" {
+		system = maps.Clone(a.systemIDs)
+	}
+	a.browserBusy = true
+	go func() {
+		rows := a.results(added, filter, mode, sources, system)
+		a.window.Update(func() {
+			a.browserBusy = false
+			if !a.browserReset && filter == a.currentFilter() && mode == a.sortMode {
+				a.applyRows(rows)
+				if !a.scanning {
+					a.pruneFamilyPreviews()
+				}
+			}
+			if a.browserQueued {
+				a.browserQueued = false
+				a.rebuild()
+			}
+		})
+	}()
 }
 
 type scopeCounter struct {
@@ -244,8 +318,8 @@ func (a *appState) browser(c *ui.Context, width float32) {
 			a.tableSort = ui.SortOrder{}
 		}
 		a.sortSeen = a.tableSort
+		a.scrollResults = true
 		a.rebuild()
-		a.table.ScrollTo(0, ui.Start)
 	}
 	ui.Column(c).Fill().Padding(padding).Gap(12).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
@@ -257,8 +331,16 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				a.sidebarHidden = !a.sidebarHidden
 			}
 			if ui.SearchField(c, &a.query).Placeholder(a.t("搜索字体全名、家族名或文件名", "Search by font name, family, or file name")).Grow(1).Changed() {
-				a.rebuild()
-				a.table.ScrollTo(0, ui.Start)
+				a.searchAt = c.Now().Add(75 * time.Millisecond)
+			}
+			if !a.searchAt.IsZero() {
+				if remaining := a.searchAt.Sub(c.Now()); remaining > 0 {
+					c.After(remaining)
+				} else {
+					a.searchAt = time.Time{}
+					a.scrollResults = true
+					a.rebuild()
+				}
 			}
 			compare := fmt.Sprintf(a.t("对比 (%d)", "Compare (%d)"), len(a.compareIDs))
 			if ui.Button(c, compare).Disabled(len(a.compareIDs) < 2).Tooltip(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
@@ -276,8 +358,8 @@ func (a *appState) browser(c *ui.Context, width float32) {
 					}
 					if menu.Item(label).Checked(a.format == format).Chosen() && a.format != format {
 						a.format = format
+						a.scrollResults = true
 						a.rebuild()
-						a.table.ScrollTo(0, ui.Start)
 					}
 				}
 			})
@@ -295,16 +377,16 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				ui.Text(c, message).TextColor(c.Theme().TextMuted)
 				if ui.Button(c, a.t("清除筛选", "Clear filters")).Clicked() {
 					a.query, a.format = "", ""
+					a.scrollResults = true
 					a.rebuild()
-					a.table.ScrollTo(0, ui.Start)
 				}
 			})
 			return
 		}
 		a.table.Selected = &a.selectedRow
 		a.table.Sort = &a.tableSort
-		a.table.Key = func(row int) any { return a.rows[row].ID() }
-		a.table.Label = func(row int) string { return a.fontName(a.rows[row]) }
+		a.table.Key = func(row int) any { return a.rows[row].id }
+		a.table.Label = func(row int) string { return a.fontName(a.rows[row].Entry) }
 		// Scan batches can insert sorted rows above the current viewport.
 		a.table.KeepOffset = true
 		a.table.HeaderCell = func(cell ui.Element, column int) {
@@ -317,8 +399,8 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				return
 			}
 			a.selectedRow = row
-			face := a.rows[row]
-			a.selectedID = face.ID()
+			face := a.rows[row].Entry
+			a.selectedID = a.rows[row].id
 			family := face.Family
 			if m.Item(a.t("复制 Family Name", "Copy family name")).Disabled(family == "").Chosen() {
 				mygo.Clipboard.WriteText(family)
@@ -353,7 +435,11 @@ func (a *appState) browser(c *ui.Context, width float32) {
 		first, last := a.table.Visible()
 		first = min(max(0, first), len(a.rows))
 		end := min(max(first, last+1), len(a.rows))
-		a.syncPreviews(c, a.rows[first:end], "", a.previewSize, 0, max(44, int(math.Ceil(float64(a.previewSize*1.4)))))
+		for _, entry := range a.rows[first:end] {
+			if entry.Family != "" {
+				a.syncPreview(c, entry.Entry, entry.Family, a.previewSize, 0, max(44, int(math.Ceil(float64(a.previewSize*1.4)))))
+			}
+		}
 		tablePane := ui.Themed(c, &listTheme).Grow(1).Margin(0, -padding, -padding, 0)
 		bars := ui.ScrollbarStyle{Track: listTheme.Background}
 		if !tablePane.Hovered() {
@@ -364,10 +450,10 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				if column == scrollbarColumn {
 					return
 				}
-				face := a.rows[row]
+				face := a.rows[row].Entry
 				cell := ui.Row(c).Fill().AlignItems(ui.Center).Children(func() {
 					if column == 0 {
-						id := face.ID()
+						id := a.rows[row].id
 						checked := slices.Contains(a.compareIDs, id)
 						label := a.t("对比 ", "Compare ") + a.fontName(face)
 						if ui.Checkbox(c, &checked, "").Label(label).Tooltip(label).Changed() {
@@ -405,7 +491,7 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				}
 			}).Grow(1).ScrollbarStyle(bars).KeepScrollbars(true).Changed() {
 				if a.selectedRow >= 0 && a.selectedRow < len(a.rows) {
-					a.selectedID = a.rows[a.selectedRow].ID()
+					a.selectedID = a.rows[a.selectedRow].id
 				}
 			}
 		})

@@ -155,9 +155,8 @@ func (a *appState) sidebar(c *ui.Context) {
 			}
 		}).Grow(1).MarginX(-8).PaddingEnd(trackWidth).Changed() {
 			a.scope = a.tree.Item(a.treeRow)
+			a.scrollResults = true
 			a.rebuild()
-			a.pruneFamilyPreviews()
-			a.table.ScrollTo(0, ui.Start)
 			a.saveSettings()
 		}
 		if a.scanning {
@@ -267,8 +266,8 @@ func (a *appState) removeFolder(path string) {
 	a.sources = slices.DeleteFunc(a.sources, func(source string) bool { return source == path })
 	delete(a.sourceNames, path)
 	a.scope = "custom"
+	a.browserReset = true
 	a.rebuild()
-	a.pruneFamilyPreviews()
 	a.saveSettings()
 	a.refresh()
 }
@@ -301,6 +300,7 @@ func (a *appState) addFolder(input string) {
 		return
 	}
 	a.sources = append(a.sources, path)
+	a.browserReset = true
 	a.saveSettings()
 	a.refresh()
 }

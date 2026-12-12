@@ -22,53 +22,56 @@ const (
 )
 
 type appState struct {
-	window            *mygo.Window
-	tree              ui.OutlineState[string]
-	treeRow           int
-	table             ui.ListState
-	detailList        ui.ListState
-	fileInfoOpen      bool
-	selectedRow       int
-	selectedID        string
-	detailFace        *fonts.Face
-	detailKey         string
-	detailGeneration  int
-	cancelDetails     context.CancelFunc
-	cancelCoverage    context.CancelFunc
-	detailError       error
-	detailLoading     *loadingHint
-	detailPending     *detailResult
-	leftWidth         float32
-	sidebarHidden     bool
-	centerWidth       float32
-	sources           []string
-	sourceNames       map[string]string
-	renameOpen        bool
-	renameSource      string
-	renameName        string
-	charsets          []coverage.Definition
-	charsetOrder      []string
-	charsetOrderOpen  bool
-	charsetDraft      []coverage.Row
-	charsetList       ui.ListState
-	charsetRevision   int64
-	charsetMessage    func() string
-	themeMode         int
-	language          string
-	languageOverride  string
-	scope             string
-	query             string
-	sortMode          int
-	tableSort         ui.SortOrder
-	sortSeen          ui.SortOrder
-	faces             []fonts.Entry
-	browserEntries    []browserEntry
-	browserOrder      []int
-	browserOrderMode  int
+	window           *mygo.Window
+	tree             ui.OutlineState[string]
+	treeRow          int
+	table            ui.ListState
+	detailList       ui.ListState
+	fileInfoOpen     bool
+	selectedRow      int
+	selectedID       string
+	detailFace       *fonts.Face
+	detailKey        string
+	detailGeneration int
+	cancelDetails    context.CancelFunc
+	cancelCoverage   context.CancelFunc
+	detailError      error
+	detailLoading    *loadingHint
+	detailPending    *detailResult
+	leftWidth        float32
+	sidebarHidden    bool
+	centerWidth      float32
+	sources          []string
+	sourceNames      map[string]string
+	renameOpen       bool
+	renameSource     string
+	renameName       string
+	charsets         []coverage.Definition
+	charsetOrder     []string
+	charsetOrderOpen bool
+	charsetDraft     []coverage.Row
+	charsetList      ui.ListState
+	charsetRevision  int64
+	charsetMessage   func() string
+	themeMode        int
+	language         string
+	languageOverride string
+	scope            string
+	query            string
+	sortMode         int
+	tableSort        ui.SortOrder
+	sortSeen         ui.SortOrder
+	faces            []fonts.Entry
+	browserIndex
+	browserBusy       bool
+	browserQueued     bool
+	browserReset      bool
+	scrollResults     bool
+	searchAt          time.Time
 	faceIndex         map[string]int
 	systemIDs         map[string]bool
 	scopeCounts       map[string]int
-	rows              []fonts.Entry
+	rows              []*browserEntry
 	dirs              map[string][]string
 	errors            []error
 	scanning          bool

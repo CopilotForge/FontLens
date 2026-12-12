@@ -116,7 +116,7 @@ func (a *appState) coverageView(c *ui.Context) {
 		a.coveragePage = false
 		return
 	}
-	face := a.ensureDetails(a.rows[a.selectedRow])
+	face := a.ensureDetails(a.rows[a.selectedRow].Entry)
 	if pending := a.detailPending; pending != nil {
 		a.ensureCoverage(pending.face)
 		if _, ready := a.coverageCache[a.coverageCacheKey(pending.face.Entry)]; ready || !pending.face.HasUnicodeCmap() {

@@ -135,7 +135,7 @@ func (a *appState) details(c *ui.Context, width float32) {
 			ui.Text(c, a.t("勾选 2–4 款字体，点击“对比”查看同一文案的效果。", "Select 2–4 checkboxes and click Compare to view the same text side by side.")).TextColor(c.Theme().TextMuted)
 			return
 		}
-		face := a.ensureDetails(a.rows[a.selectedRow])
+		face := a.ensureDetails(a.rows[a.selectedRow].Entry)
 		if pending := a.detailPending; pending != nil {
 			a.initAxes(pending.face)
 			a.ensureCoverage(pending.face)

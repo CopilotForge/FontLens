@@ -333,8 +333,11 @@ func (a *appState) pruneFamilyPreviews() {
 		if !ok {
 			return false
 		}
-		entry := &a.browserEntries[index]
-		return entry.inResults && entry.face.Family != "" && entry.face.Size == slot.size && entry.face.Modified == slot.modified
+		if index >= len(a.browserEntries) {
+			return false
+		}
+		entry := a.browserEntries[index]
+		return a.matches[entry.key] == entry && entry.Family != "" && entry.Size == slot.size && entry.Modified == slot.modified
 	}
 	for key, item := range a.familyPreviews.recent {
 		if !retained(key.slot) {
