@@ -3,21 +3,19 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
-	"fontlens/internal/coverage"
 	"fontlens/internal/fonts"
 	"fontlens/internal/localize"
 	"github.com/egoist/mygo/ui"
 )
 
-type detailResult struct{ face fonts.Face }
-
 var detailSlots = make(chan struct{}, 1)
 
 func (a *appState) detailsMatch(value string) bool {
-	return strings.Contains(strings.ToLower(value), strings.ToLower(a.detailsQuery))
+	return a.detailsQuery == "" || strings.Contains(strings.ToLower(value), strings.ToLower(a.detailsQuery))
 }
 
 func (a *appState) initAxes(face fonts.Face) {
@@ -49,7 +47,7 @@ func (a *appState) releaseDetails() {
 	a.detailLoading = nil
 	a.detailKey, a.detailError = "", nil
 	a.detailFace = nil
-	a.detailPending = nil
+	a.metadataRows = nil
 	a.coverageCache, a.coverageLoading = nil, nil
 	a.closeRawTable()
 }
@@ -64,7 +62,10 @@ func (a *appState) ensureDetails(entry fonts.Entry) *fonts.Face {
 		a.cancelDetails()
 	}
 	a.stopCoverage()
-	a.detailPending = nil
+	a.detailFace = nil
+	a.metadataRows = nil
+	a.coverageCache = nil
+	a.detailList.ScrollTo(0, ui.Start)
 	a.detailLoading.finish()
 	a.detailLoading = newLoadingHint(a.window)
 	a.detailError = nil
@@ -96,32 +97,15 @@ func (a *appState) ensureDetails(entry fonts.Entry) *fonts.Face {
 				a.detailFace = nil
 				a.detailError = fonts.ErrFontChanged
 			} else {
-				a.detailPending = &detailResult{face: face}
-				return
+				a.detailFace = &face
+				a.initAxes(face)
+				a.ensureCoverage(face)
 			}
 			a.detailLoading.finish()
 			a.detailLoading = nil
 		})
 	}()
 	return a.detailFace
-}
-
-func (a *appState) commitDetails() {
-	result := a.detailPending
-	a.detailFace = &result.face
-	a.detailPending = nil
-	a.detailLoading.finish()
-	a.detailLoading = nil
-	for _, hint := range a.coverageLoading {
-		hint.finish()
-	}
-	key := a.coverageCacheKey(result.face.Entry)
-	if cached, ready := a.coverageCache[key]; ready {
-		a.coverageCache = map[string]coverage.Result{key: cached}
-	} else {
-		a.coverageCache = nil
-	}
-	a.coverageLoading = nil
 }
 
 func (a *appState) details(c *ui.Context, width float32) {
@@ -135,34 +119,44 @@ func (a *appState) details(c *ui.Context, width float32) {
 			ui.Text(c, a.t("勾选 2–4 款字体，点击“对比”查看同一文案的效果。", "Select 2–4 checkboxes and click Compare to view the same text side by side.")).TextColor(c.Theme().TextMuted)
 			return
 		}
-		face := a.ensureDetails(a.rows[a.selectedRow].Entry)
-		if pending := a.detailPending; pending != nil {
-			a.initAxes(pending.face)
-			a.ensureCoverage(pending.face)
-			_, coverageReady := a.coverageCache[a.coverageCacheKey(pending.face.Entry)]
-			key := a.syncPreview(c, pending.face.Entry, a.previewText, a.previewSize, previewWidth, 0)
-			// Publish details, preview and coverage together, including render errors.
-			if (coverageReady || !pending.face.HasUnicodeCmap()) && (a.previewCache(key).bitmap(key) != nil || a.previewErrors[key] != nil) {
-				a.commitDetails()
-				face = a.detailFace
+		entry := a.rows[a.selectedRow].Entry
+		face := a.ensureDetails(entry)
+		tabs := []string{a.t("概览", "Overview"), a.t("属性", "Properties"), a.t("名称", "Names"), a.t("表目录", "Tables")}
+		if previewWidth < 325 && a.language == english {
+			selected := tabs[a.detailTab]
+			if ui.Select(c, &selected, tabs).Changed() {
+				a.detailTab = slices.Index(tabs, selected)
+				a.metadataRows = nil
 			}
+		} else if ui.Tabs(c, &a.detailTab, tabs...).Changed() {
+			a.metadataRows = nil
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, a.t("字体详细信息", "Font details")).FontSize(18).Bold().Grow(1)
-			if a.detailLoading.show() {
-				ui.Text(c, a.t("加载中…", "Loading…")).FontSize(12).TextColor(c.Theme().TextMuted)
-			}
-		})
+		ui.Text(c, a.fontName(entry)).FontSize(22).Bold().MaxLines(2).Tooltip(a.fontName(entry))
 		if face == nil {
+			ui.Textf(c, "%s · %s", entry.Family, entry.Format)
+			if a.detailLoading.show() {
+				ui.Text(c, a.t("加载中…", "Loading…")).TextColor(c.Theme().TextMuted)
+			}
 			if a.detailError != nil {
 				ui.Text(c, a.errorText(a.detailError)).TextColor(c.Theme().TextMuted)
+				if ui.Button(c, a.t("重试", "Retry")).Clicked() {
+					a.releaseDetails()
+					if !a.scanning {
+						a.refresh()
+					}
+					c.AnimationFrame()
+				}
+			} else if a.detailTab == 0 {
+				a.syncPreview(c, entry, a.previewText, a.previewSize, previewWidth, 0)
+				a.previewView(c, entry, a.previewSize, previewWidth, 0)
 			}
 			return
 		}
-		a.initAxes(*face)
-		if a.detailLoading == nil {
-			a.ensureCoverage(*face)
+		if a.detailTab != 0 {
+			a.detailMetadata(c, face)
+			return
 		}
+		a.ensureCoverage(*face)
 		result, ready := a.cachedCoverage(face.Entry)
 		defaults := result.Blocks
 		if a.coverageMode == 0 {
@@ -171,32 +165,26 @@ func (a *appState) details(c *ui.Context, width float32) {
 		rows := a.filterCoverage(defaults)
 		a.detailList.KeepOffset = true
 		a.detailList.Key = func(index int) any {
-			if index == len(rows)+1 {
-				return -1
-			}
 			if index > 0 && rows[index-1].ID != "" {
 				return rows[index-1].ID
 			}
 			return index
 		}
 		var motion charsetMotion
-		ui.List(c, &a.detailList, len(rows)+2, func(index int) {
+		ui.List(c, &a.detailList, len(rows)+1, func(index int) {
 			switch index {
 			case 0:
 				a.detailSummary(c, face, previewWidth, ready, len(rows) == 0)
-			case len(rows) + 1:
-				a.detailMetadata(c, face)
 			default:
 				a.coverageCard(c, rows, index-1, &motion)
 			}
-		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding).Disabled(a.detailLoading != nil).DimDisabled(false)
+		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding)
 		a.animateCharsets(c, defaults, rows, &motion)
 	})
 }
 
 func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth int, coverageReady, empty bool) {
 	ui.Column(c).Gap(9).Children(func() {
-		ui.Text(c, a.fontName(face.Entry)).FontSize(24).Bold()
 		ui.Textf(c, a.t("家族名: %s", "Family Name: %s"), face.Family)
 		ui.Column(c).Children(func() {
 			a.syncPreview(c, face.Entry, a.previewText, a.previewSize, previewWidth, 0)
@@ -310,11 +298,42 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 	})
 }
 
+type metadataRow struct {
+	label   string
+	heading bool
+	table   *fonts.Table
+}
+
 func (a *appState) detailMetadata(c *ui.Context, face *fonts.Face) {
-	ui.Column(c).Gap(12).Children(func() {
-		ui.Divider(c)
-		ui.SearchField(c, &a.detailsQuery).Placeholder(a.t("搜索名称记录、属性或表", "Search name records, properties, or tables"))
-		ui.Text(c, a.t("字体属性", "Font properties")).Bold()
+	if ui.SearchField(c, &a.detailsQuery).Placeholder(a.t("在当前分类中搜索", "Search this section")).Changed() {
+		a.metadataRows = nil
+	}
+	if a.metadataRows == nil {
+		a.metadataList.ScrollTo(0, ui.Start)
+		a.metadataRows = a.filterMetadata(face)
+	}
+	if len(a.metadataRows) == 0 {
+		ui.Text(c, a.t("没有匹配的记录", "No matching records")).TextColor(c.Theme().TextMuted)
+		return
+	}
+	ui.List(c, &a.metadataList, len(a.metadataRows), func(index int) {
+		row := a.metadataRows[index]
+		if row.table != nil {
+			if ui.Button(c, row.label).Tooltip(row.label).Clicked() {
+				a.openRawTable(face.Entry, *row.table)
+			}
+		} else if row.heading {
+			ui.Text(c, row.label).Bold().Padding(8, 0)
+		} else {
+			ui.Text(c, row.label).Padding(4, 0)
+		}
+	}).Grow(1).MarginEnd(-16).PaddingEnd(16)
+}
+
+func (a *appState) filterMetadata(face *fonts.Face) []metadataRow {
+	rows := make([]metadataRow, 0)
+	switch a.detailTab {
+	case 1:
 		group := ""
 		for _, property := range face.Properties {
 			line := fmt.Sprintf("%s: %s", property.Name.For(a.language == chinese), property.Value.For(a.language == chinese))
@@ -323,12 +342,11 @@ func (a *appState) detailMetadata(c *ui.Context, face *fonts.Face) {
 			}
 			if property.Group != group {
 				group = property.Group
-				ui.Text(c, group).Bold()
+				rows = append(rows, metadataRow{label: group, heading: true})
 			}
-			ui.Text(c, line)
+			rows = append(rows, metadataRow{label: line})
 		}
-		ui.Divider(c)
-		ui.Text(c, a.t("名称记录", "Name records")).Bold()
+	case 2:
 		for _, name := range face.Names {
 			language := fmt.Sprintf("%04X", name.Language)
 			if name.LanguageTag != "" {
@@ -342,20 +360,21 @@ func (a *appState) detailMetadata(c *ui.Context, face *fonts.Face) {
 			}
 			line := fmt.Sprintf("ID %d · %d/%d/%s: %s", name.ID, name.Platform, name.Encoding, language, value)
 			if a.detailsMatch(line) {
-				ui.Text(c, line)
+				rows = append(rows, metadataRow{label: line})
 			}
 		}
-		ui.Divider(c)
-		ui.Text(c, a.t("表目录", "Table directory")).Bold()
+	case 3:
 		offsetLabel := a.t("文件偏移", "File offset")
 		if face.Format == "WOFF" || face.Format == "WOFF2" {
 			offsetLabel = a.t("解包后偏移", "Unpacked offset")
 		}
-		for _, table := range face.Tables {
+		for index := range face.Tables {
+			table := &face.Tables[index]
 			label := fmt.Sprintf(a.t("%s · %d 字节 · %s 0x%X · 目录校验和 0x%08X", "%s · %d bytes · %s 0x%X · Directory checksum 0x%08X"), table.Tag, table.Size, offsetLabel, table.Offset, table.Checksum)
-			if a.detailsMatch(label) && ui.Button(c, label).Clicked() {
-				a.openRawTable(face.Entry, table)
+			if a.detailsMatch(label) {
+				rows = append(rows, metadataRow{label: label, table: table})
 			}
 		}
-	})
+	}
+	return rows
 }

@@ -117,20 +117,16 @@ func (a *appState) coverageView(c *ui.Context) {
 		return
 	}
 	face := a.ensureDetails(a.rows[a.selectedRow].Entry)
-	if pending := a.detailPending; pending != nil {
-		a.ensureCoverage(pending.face)
-		if _, ready := a.coverageCache[a.coverageCacheKey(pending.face.Entry)]; ready || !pending.face.HasUnicodeCmap() {
-			a.commitDetails()
-			face = a.detailFace
-		}
-	}
 	if face == nil {
-		a.coveragePage = false
+		if a.detailError != nil {
+			a.coveragePage = false
+			c.AnimationFrame()
+		} else {
+			ui.Text(c, a.t("加载中…", "Loading…")).Padding(20)
+		}
 		return
 	}
-	if a.detailLoading == nil {
-		a.ensureCoverage(*face)
-	}
+	a.ensureCoverage(*face)
 	result, ready := a.cachedCoverage(face.Entry)
 	ui.Column(c).Fill().Padding(20).Gap(12).Children(func() {
 		ui.Row(c).Gap(12).Children(func() {

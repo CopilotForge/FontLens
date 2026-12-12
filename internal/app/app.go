@@ -37,7 +37,9 @@ type appState struct {
 	cancelCoverage   context.CancelFunc
 	detailError      error
 	detailLoading    *loadingHint
-	detailPending    *detailResult
+	detailTab        int
+	metadataList     ui.ListState
+	metadataRows     []metadataRow
 	leftWidth        float32
 	sidebarHidden    bool
 	centerWidth      float32
