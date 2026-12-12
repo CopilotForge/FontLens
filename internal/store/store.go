@@ -261,6 +261,11 @@ func (s *Store) Clear() error {
 	return err
 }
 
+func (s *Store) PruneCoverage(suffix string) error {
+	_, err := s.db.Exec(`DELETE FROM coverage WHERE key NOT LIKE ?`, "%"+suffix)
+	return err
+}
+
 func (s *Store) Faces(path string, size, modified int64) ([]fonts.Entry, bool) {
 	var payload []byte
 	err := s.db.QueryRow(`SELECT payload FROM faces WHERE path=? AND size=? AND modified=? AND version=?`, path, size, modified, faceVersion).Scan(&payload)

@@ -54,6 +54,9 @@ type appState struct {
 	charsetDraft     []coverage.Row
 	charsetList      ui.ListState
 	charsetRevision  int64
+	storedRevision   int64
+	settingsQueue    chan settings
+	settingsDone     chan struct{}
 	charsetMessage   func() string
 	themeMode        int
 	language         string

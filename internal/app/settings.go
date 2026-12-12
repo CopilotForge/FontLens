@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +18,7 @@ type settings struct {
 	SourceNames           map[string]string     `json:"sourceNames,omitempty"`
 	Scope                 string                `json:"scope"`
 	Open                  []string              `json:"open"`
-	Charsets              []coverage.Definition `json:"charsets"`
+	Charsets              []coverage.Definition `json:"charsets,omitempty"`
 	CharsetOrder          []string              `json:"charsetOrder,omitempty"`
 	CharsetRevision       int64                 `json:"charsetRevision"`
 	ThemeMode             int                   `json:"themeMode"`
@@ -72,6 +74,25 @@ func (a *appState) loadSettings() {
 		a.charsets = saved.Charsets
 		a.charsetOrder = saved.CharsetOrder
 		a.charsetRevision = saved.CharsetRevision
+		if len(a.charsets) > 0 && a.charsetRevision == 0 {
+			a.charsetRevision = 1
+		}
+		if len(a.charsets) == 0 && a.charsetRevision > 0 {
+			path := filepath.Join(filepath.Dir(settingsPath()), "charsets.json")
+			var imported charsetFile
+			data, err := os.ReadFile(path)
+			if err == nil {
+				err = json.Unmarshal(data, &imported)
+			}
+			if err == nil {
+				a.charsets = imported.Charsets
+				a.charsetRevision = imported.CharsetRevision
+				a.storedRevision = imported.CharsetRevision
+			} else {
+				a.charsetRevision = 0
+				log.Printf("load charsets: %v", err)
+			}
+		}
 		if saved.Language == chinese || saved.Language == english {
 			a.language = saved.Language
 			a.languageOverride = saved.Language
@@ -124,23 +145,79 @@ func (a *appState) saveSettings() {
 	if path == "" {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return
-	}
 	open := make([]string, 0, a.tree.Open.Len())
 	for node := range a.tree.Open.All() {
 		open = append(open, node)
 	}
 	slices.Sort(open)
-	data, err := json.MarshalIndent(settings{
-		Sources: a.sources, SourceNames: a.sourceNames, Scope: a.scope, Open: open, Charsets: a.charsets,
-		CharsetOrder: a.charsetOrder, CharsetRevision: a.charsetRevision, ThemeMode: a.themeMode, Language: a.languageOverride,
+	snapshot := settings{
+		Sources: slices.Clone(a.sources), SourceNames: maps.Clone(a.sourceNames), Scope: a.scope, Open: open, Charsets: slices.Clone(a.charsets),
+		CharsetOrder: slices.Clone(a.charsetOrder), CharsetRevision: a.charsetRevision, ThemeMode: a.themeMode, Language: a.languageOverride,
 		LeftWidth: a.leftWidth, CenterWidth: a.centerWidth,
 		CoverageSplit: a.coverageSplit,
-		TableWidths:   a.table.Columns.Widths,
-		PreviewPreset: a.previewPreset, ListSample: a.listSample, CustomPreviewOverride: a.customPreviewText, PreviewOverrides: a.previewOverrides,
-	}, "", "  ")
-	if err == nil {
-		_ = os.WriteFile(path, data, 0600)
+		TableWidths:   maps.Clone(a.table.Columns.Widths),
+		PreviewPreset: a.previewPreset, ListSample: a.listSample, CustomPreviewOverride: a.customPreviewText, PreviewOverrides: maps.Clone(a.previewOverrides),
 	}
+	if a.settingsQueue == nil {
+		a.settingsQueue = make(chan settings, 1)
+		a.settingsDone = make(chan struct{})
+		go a.writeSettings(path)
+	}
+	select {
+	case <-a.settingsQueue:
+	default:
+	}
+	a.settingsQueue <- snapshot
+}
+
+type charsetFile struct {
+	Charsets        []coverage.Definition `json:"charsets"`
+	CharsetRevision int64                 `json:"charsetRevision"`
+}
+
+func (a *appState) writeSettings(path string) {
+	defer close(a.settingsDone)
+	for snapshot := range a.settingsQueue {
+		if len(snapshot.Charsets) > 0 && a.storedRevision != snapshot.CharsetRevision {
+			imported := charsetFile{snapshot.Charsets, snapshot.CharsetRevision}
+			if err := writeJSON(filepath.Join(filepath.Dir(path), "charsets.json"), imported); err != nil {
+				log.Printf("save charsets: %v", err)
+				continue
+			}
+			a.storedRevision = snapshot.CharsetRevision
+			if a.store != nil {
+				if err := a.store.PruneCoverage(charsetSuffix(snapshot.CharsetRevision)); err != nil {
+					log.Printf("prune coverage: %v", err)
+				}
+			}
+		}
+		snapshot.Charsets = nil
+		if err := writeJSON(path, snapshot); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".fontlens-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(file.Name(), path)
+	}
+	return err
 }

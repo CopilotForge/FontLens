@@ -25,19 +25,16 @@ func (a *appState) coverageCacheKey(face fonts.Entry) string {
 }
 
 func charsetCacheKey(face fonts.Entry, revision int64) string {
-	return fmt.Sprintf("%s:charsets:v2:%d", coverageKey(face), revision)
+	return coverageKey(face) + charsetSuffix(revision)
+}
+
+func charsetSuffix(revision int64) string {
+	return fmt.Sprintf(":charsets:v2:%d", revision)
 }
 
 func (a *appState) cachedCoverage(face fonts.Entry) (coverage.Result, bool) {
-	if result, ready := a.coverageCache[a.coverageCacheKey(face)]; ready {
-		return result, true
-	}
-	for key, result := range a.coverageCache {
-		if strings.HasPrefix(key, coverageKey(face)+":charsets:") {
-			return result, true
-		}
-	}
-	return coverage.Result{}, false
+	result, ready := a.coverageCache[a.coverageCacheKey(face)]
+	return result, ready
 }
 
 func (a *appState) readCoverage(ctx context.Context, face fonts.Face, key string, imported []coverage.Definition) (coverage.Result, error) {
@@ -505,6 +502,8 @@ func (a *appState) chooseCharset() {
 			}
 			a.charsets = append(slices.DeleteFunc(a.charsets, func(item coverage.Definition) bool { return item.Source == path }), definition)
 			a.charsetRevision++
+			a.stopCoverage()
+			a.coverageCache = nil
 			a.saveSettings()
 			name, englishName := definition.Name, definition.EnglishName
 			count := len([]rune(definition.Members))

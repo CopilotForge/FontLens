@@ -71,6 +71,13 @@ func Run() {
 		log.Fatal(err)
 	}
 	app.saveSettings()
+	if app.settingsQueue != nil {
+		close(app.settingsQueue)
+		<-app.settingsDone
+	}
+	if app.cancelScan != nil {
+		app.cancelScan()
+	}
 	app.releaseDetails()
 	if app.store != nil {
 		app.store.Close()
