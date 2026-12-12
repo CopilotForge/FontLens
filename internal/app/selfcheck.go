@@ -734,7 +734,10 @@ func checkStore(path string, faces []fonts.Face) error {
 	}
 	key := coverageKey(face.Entry)
 	result := coverage.Analyze(face.Characters)
-	if err := cache.SaveCoverage(key, result); err != nil {
+	if err := cache.SaveCoverage(ctx, key, result); !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("coverage cache cancellation: %v", err)
+	}
+	if err := cache.SaveCoverage(context.Background(), key, result); err != nil {
 		return err
 	}
 	cached, found := cache.Coverage(key)

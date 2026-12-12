@@ -51,7 +51,7 @@ func (a *appState) readCoverage(ctx context.Context, face fonts.Face, key string
 		return coverage.Result{}, err
 	}
 	if a.store != nil {
-		_ = a.store.SaveCoverage(key, result)
+		_ = a.store.SaveCoverage(ctx, key, result)
 	}
 	return result, ctx.Err()
 }

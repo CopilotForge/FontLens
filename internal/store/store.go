@@ -297,12 +297,15 @@ func (s *Store) Coverage(key string) (coverage.Result, bool) {
 	return result, true
 }
 
-func (s *Store) SaveCoverage(key string, result coverage.Result) error {
+func (s *Store) SaveCoverage(ctx context.Context, key string, result coverage.Result) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	payload, err := encode(result)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO coverage(key,version,payload) VALUES(?,?,?)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO coverage(key,version,payload) VALUES(?,?,?)
 		ON CONFLICT(key) DO UPDATE SET version=excluded.version, payload=excluded.payload`, key, coverageVersion, payload)
 	return err
 }

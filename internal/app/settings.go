@@ -54,12 +54,13 @@ func (a *appState) applyTheme() {
 }
 
 func (a *appState) loadSettings() {
-	data, err := os.ReadFile(settingsPath())
-	if err != nil {
+	path := settingsPath()
+	if path == "" {
 		return
 	}
+	data, err := os.ReadFile(path)
 	var saved settings
-	if json.Unmarshal(data, &saved) == nil {
+	if err == nil && json.Unmarshal(data, &saved) == nil {
 		a.sources = saved.Sources
 		a.sourceNames = saved.SourceNames
 		if saved.Scope != "" {
@@ -76,22 +77,6 @@ func (a *appState) loadSettings() {
 		a.charsetRevision = saved.CharsetRevision
 		if len(a.charsets) > 0 && a.charsetRevision == 0 {
 			a.charsetRevision = 1
-		}
-		if len(a.charsets) == 0 && a.charsetRevision > 0 {
-			path := filepath.Join(filepath.Dir(settingsPath()), "charsets.json")
-			var imported charsetFile
-			data, err := os.ReadFile(path)
-			if err == nil {
-				err = json.Unmarshal(data, &imported)
-			}
-			if err == nil {
-				a.charsets = imported.Charsets
-				a.charsetRevision = imported.CharsetRevision
-				a.storedRevision = imported.CharsetRevision
-			} else {
-				a.charsetRevision = 0
-				log.Printf("load charsets: %v", err)
-			}
 		}
 		if saved.Language == chinese || saved.Language == english {
 			a.language = saved.Language
@@ -136,6 +121,21 @@ func (a *appState) loadSettings() {
 				a.table.Columns.Widths[id] = width
 			}
 		}
+	}
+	var imported charsetFile
+	data, err = os.ReadFile(filepath.Join(filepath.Dir(path), "charsets.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &imported)
+	}
+	if err == nil && len(imported.Charsets) > 0 && (len(a.charsets) == 0 || imported.CharsetRevision >= a.charsetRevision) {
+		a.charsets = imported.Charsets
+		a.charsetRevision = imported.CharsetRevision
+		a.storedRevision = imported.CharsetRevision
+	} else if len(a.charsets) == 0 {
+		if err != nil && (a.charsetRevision > 0 || !os.IsNotExist(err)) {
+			log.Printf("load charsets: %v", err)
+		}
+		a.charsetRevision = 0
 	}
 }
 
