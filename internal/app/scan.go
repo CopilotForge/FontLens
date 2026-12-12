@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +26,12 @@ type faceLookup struct {
 	record store.FaceRecord
 	hit    bool
 	err    error
+}
+
+func (reader *scanReader) prefetch(ctx context.Context, paths []string) {
+	if reader.store != nil {
+		reader.cache, _ = reader.store.LoadFaces(ctx, paths...)
+	}
 }
 
 func (reader *scanReader) lookup(path string) faceLookup {
@@ -76,6 +81,7 @@ func (reader *scanReader) flush(ctx context.Context) {
 
 func (reader *scanReader) scan(ctx context.Context, root string, enterDirectory func(string) bool, visit func(fonts.Entry), report func(string, error)) error {
 	return fonts.WalkFiles(ctx, root, func(paths []string) {
+		reader.prefetch(ctx, paths)
 		results := make([]faceLookup, len(paths))
 		lookup := func(start int) {
 			for index := start; index < len(paths) && ctx.Err() == nil; index += 2 {
@@ -137,10 +143,12 @@ func (a *appState) refresh() {
 		a.scopeCounts = make(map[string]int)
 	}
 	roots := slices.Clone(a.sources)
+	revision := a.charsetRevision
 	go func() {
 		reader := scanReader{store: a.store}
+		var stale store.CacheKeys
 		if a.store != nil {
-			reader.cache, _ = a.store.LoadFaces(ctx)
+			stale, _ = a.store.CacheKeys(ctx)
 		}
 		seen := make(map[string]struct{})
 		counts := newScopeCounter()
@@ -216,6 +224,10 @@ func (a *appState) refresh() {
 				return
 			}
 			seen[id] = struct{}{}
+			delete(stale.Files, face.Path)
+			if len(stale.Coverage) > 0 {
+				delete(stale.Coverage, charsetCacheKey(face, revision))
+			}
 			counts.add(face, system, roots)
 			if system {
 				systemIDs[id] = true
@@ -223,7 +235,9 @@ func (a *appState) refresh() {
 			batch = append(batch, scanFace{face: face, id: id, system: system})
 			flushIfReady()
 		}
+		complete := true
 		report := func(err error) {
+			complete = false
 			messages = append(messages, err)
 			flushIfReady()
 		}
@@ -241,9 +255,12 @@ func (a *appState) refresh() {
 			paths = append(paths, path)
 		}
 		slices.SortFunc(paths, func(left, right string) int { return strings.Compare(strings.ToLower(left), strings.ToLower(right)) })
-		for _, path := range paths {
+		for index, path := range paths {
 			if ctx.Err() != nil {
 				break
+			}
+			if index%128 == 0 {
+				reader.prefetch(ctx, paths[index:min(index+128, len(paths))])
 			}
 			faces, err := reader.read(ctx, reader.lookup(path))
 			if err != nil {
@@ -263,6 +280,7 @@ func (a *appState) refresh() {
 				break
 			}
 			if _, err := os.Stat(root); err != nil {
+				report(fmt.Errorf("%s: %w", root, err))
 				continue
 			}
 			_ = reader.scan(ctx, root, func(path string) bool {
@@ -286,6 +304,15 @@ func (a *appState) refresh() {
 			flush()
 		}
 		reader.flush(ctx)
+		if ctx.Err() == nil && a.store != nil {
+			if !complete {
+				stale = store.CacheKeys{}
+			}
+			if err := a.store.Prune(ctx, stale); err != nil && ctx.Err() == nil {
+				report(err)
+				flush()
+			}
+		}
 		a.window.Update(func() {
 			if current == a.scanID {
 				if ctx.Err() == nil && len(seen) != len(a.faces) {
@@ -315,7 +342,6 @@ func (a *appState) refresh() {
 				a.cancelScan = nil
 				a.rebuild()
 				a.pruneFamilyPreviews()
-				go debug.FreeOSMemory()
 			}
 		})
 	}()

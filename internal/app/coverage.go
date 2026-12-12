@@ -21,7 +21,11 @@ func coverageKey(face fonts.Entry) string {
 }
 
 func (a *appState) coverageCacheKey(face fonts.Entry) string {
-	return fmt.Sprintf("%s:charsets:v2:%d", coverageKey(face), a.charsetRevision)
+	return charsetCacheKey(face, a.charsetRevision)
+}
+
+func charsetCacheKey(face fonts.Entry, revision int64) string {
+	return fmt.Sprintf("%s:charsets:v2:%d", coverageKey(face), revision)
 }
 
 func (a *appState) cachedCoverage(face fonts.Entry) (coverage.Result, bool) {

@@ -181,6 +181,11 @@ func (a *appState) sidebar(c *ui.Context) {
 			if ui.Button(c, "\ue72c").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(refresh).Tooltip(refresh).Clicked() {
 				a.refresh()
 			}
+			cache := a.t("管理缓存", "Manage cache")
+			if ui.Button(c, "\ue713").Font("Segoe MDL2 Assets").Size(30, 32).Padding(0).Label(cache).Tooltip(cache).Disabled(a.store == nil).Clicked() {
+				a.cacheSize, a.cacheError = a.store.Size()
+				a.cacheOpen = true
+			}
 			themes := []string{a.t("跟随系统", "System"), a.t("浅色", "Light"), a.t("深色", "Dark")}
 			label := a.t("主题：", "Theme: ") + themes[a.themeMode]
 			if ui.Button(c, themes[a.themeMode]).Grow(1).Height(32).Padding(0, 6).Label(label).Tooltip(a.t("切换主题", "Change theme")).Clicked() {
@@ -189,6 +194,38 @@ func (a *appState) sidebar(c *ui.Context) {
 				a.saveSettings()
 			}
 			ui.Button(c, a.t("English", "中文")).Height(32).Padding(0, 8).Tooltip(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
+		})
+	})
+}
+
+func (a *appState) cacheDialog(c *ui.Context) {
+	ui.Modal(c, &a.cacheOpen, func() {
+		ui.Text(c, a.t("管理缓存", "Manage cache")).FontSize(18).Bold()
+		ui.Textf(c, a.t("字体索引和覆盖统计占用 %.2f MiB", "Font index and coverage cache use %.2f MiB"), float64(a.cacheSize)/(1<<20))
+		ui.Text(c, a.t("清理后会在下次扫描和查看字体时重建缓存。字体、设置和导入的字表均保留。", "FontLens rebuilds the cache on the next scan and as you view fonts. Fonts, settings and imported character sets are preserved.")).Width(360)
+		if a.cacheError != nil {
+			ui.Text(c, a.errorText(a.cacheError)).Width(360).TextColor(c.Theme().Danger)
+		} else if a.scanning {
+			ui.Text(c, a.t("扫描完成后可以清理缓存。", "Wait for the scan to finish before clearing the cache."))
+		}
+		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			if ui.Button(c, a.t("关闭", "Close")).Clicked() {
+				a.cacheOpen = false
+			}
+			if ui.Button(c, a.t("清理缓存", "Clear cache")).Disabled(a.scanning || a.cacheClearing).Clicked() {
+				a.cacheClearing = true
+				go func() {
+					err := a.store.Clear()
+					size, statErr := a.store.Size()
+					a.window.Update(func() {
+						a.cacheClearing = false
+						a.cacheSize, a.cacheError = size, err
+						if err == nil {
+							a.cacheError = statErr
+						}
+					})
+				}()
+			}
 		})
 	})
 }

@@ -75,6 +75,10 @@ type appState struct {
 	cancelScan        context.CancelFunc
 	scanID            int
 	showErrors        bool
+	cacheOpen         bool
+	cacheClearing     bool
+	cacheSize         int64
+	cacheError        error
 	format            string
 	coverageCache     map[string]coverage.Result
 	coverageLoading   map[string]*loadingHint
@@ -181,4 +185,5 @@ func (a *appState) view(c *ui.Context) {
 		a.leftWidth = leftWidth
 	}
 	a.renameFolderDialog(c)
+	a.cacheDialog(c)
 }

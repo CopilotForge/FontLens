@@ -807,6 +807,29 @@ func checkStore(path string, faces []fonts.Face) error {
 	for err := range failures {
 		return err
 	}
+	keys, err := cache.CacheKeys(context.Background())
+	if err != nil || len(keys.Files) != len(records)+1 || len(keys.Coverage) != 1 {
+		return fmt.Errorf("cache inventory mismatch: %v", err)
+	}
+	delete(keys.Files, path)
+	if err := cache.Prune(context.Background(), keys); err != nil {
+		return err
+	}
+	batch, err := cache.LoadFaces(context.Background(), path, records[0].Path)
+	if err != nil {
+		return err
+	}
+	_, kept := batch.Faces(path, face.Size, face.Modified)
+	_, removed := batch.Faces(records[0].Path, face.Size, face.Modified)
+	if _, exists := cache.Coverage(key); exists || !kept || removed {
+		return fmt.Errorf("cache pruning mismatch")
+	}
+	if err := cache.Clear(); err != nil {
+		return err
+	}
+	if _, found := cache.Faces(path, face.Size, face.Modified); found {
+		return fmt.Errorf("cleared cache retained font index")
+	}
 	return nil
 }
 

@@ -629,7 +629,7 @@ func readCmap(data []byte) (codepoints.Set, string, error) {
 }
 
 func WalkFiles(ctx context.Context, root string, files func([]string), enterDirectory func(string) bool, report func(string, error)) error {
-	paths := make([]string, 0, 8)
+	paths := make([]string, 0, 128)
 	flush := func() {
 		if len(paths) > 0 && ctx.Err() == nil {
 			files(paths)
