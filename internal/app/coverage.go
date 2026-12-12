@@ -137,7 +137,7 @@ func (a *appState) coverageView(c *ui.Context) {
 				ui.Text(c, a.t("更新中…", "Updating…")).TextColor(c.Theme().TextMuted)
 			}
 		})
-		ui.Textf(c, a.t("%s · %s · 面 %d", "%s · %s · Face %d"), a.fontName(face.Entry), face.Path, face.Index).SingleLine()
+		ui.Textf(c, a.t("%s · %s · 面 %d", "%s · %s · Face %d"), a.fontName(face.Entry), face.Path, face.Index+1).SingleLine()
 		if !face.HasUnicodeCmap() {
 			ui.Text(c, a.t("没有可用的 Unicode cmap，无法计算字符集覆盖", "A usable Unicode cmap is required to calculate coverage")).TextColor(c.Theme().TextMuted)
 			return
