@@ -382,19 +382,8 @@ func (a *appState) browser(c *ui.Context, width float32) {
 							}
 						}
 					} else if column == 1 {
-						name, full := face.DisplayName(), a.fontName(face)
-						style := strings.TrimSpace(strings.TrimPrefix(full, name))
-						if style != "" {
-							style += " · "
-						}
-						ink := c.Theme().TextMuted
-						if row == a.selectedRow {
-							ink = c.Theme().AccentText
-						}
-						ui.Column(c).MinWidth(0).Grow(1).Gap(2).Padding(3, 4).Children(func() {
-							ui.Text(c, name).SingleLine().Tooltip(full)
-							ui.Text(c, style+face.Format).FontSize(12).TextColor(ink).SingleLine().TruncateMiddle().Tooltip(full)
-						})
+						ui.Text(c, face.DisplayName()).FontSize(15).SingleLine().MinWidth(0).Grow(1).PaddingX(4).
+							Tooltip(a.fontName(face) + " · " + face.Format)
 					} else if face.Family == "" {
 						ui.Text(c, a.t("Family Name 未提供", "Family Name unavailable")).TextColor(c.Theme().TextMuted).SingleLine()
 					} else {

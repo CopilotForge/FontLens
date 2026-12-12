@@ -16,7 +16,7 @@ The menu button to the left of the search box hides or shows the sidebar. Drag t
 
 Each row in the font list represents a font face. Within the current folder and format filter, FontLens shows the first face found for each full name, ignoring case and surrounding whitespace. Weights and styles with distinct full names appear separately. The sidebar counts distinct full names within each source or folder.
 
-The **Name** column uses the first available value in this order, starting with the Simplified Chinese family name, followed by another Chinese family name, a family name in another language, the full name, and the file name. The second line shows additional weight or style information from the full name and the file format. Hover to see the full name. The list starts in ascending order by displayed name. Faces with the same displayed name sort naturally by full name, so W2 comes before W10. Click **Name** to cycle through ascending, descending, and original order. Each change scrolls back to the top.
+The **Name** column shows one name per row. It uses the Simplified Chinese family name, another Chinese family name, a family name in another language, the full name, or the file name, in that order of preference. Hover over the name to see the full name and file format. The list starts in ascending order by displayed name. Faces with the same displayed name sort naturally by full name, so W2 comes before W10. Click **Name** to cycle through ascending, descending, and original order. Each change scrolls back to the top.
 
 The **Preview** column draws the family name using the exact face, with a preference for the English name followed by the Simplified Chinese name. Use the preview toolbar to adjust the font size. Missing glyphs appear as blanks.
 
