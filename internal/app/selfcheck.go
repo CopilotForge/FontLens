@@ -465,6 +465,9 @@ func checkFont(path, sample string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
+	if _, err := fonts.ReadIndexContext(ctx, path); !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("cancelled font index read: %v", err)
+	}
 	if _, err := fonts.ReadFaceContext(ctx, path, 0); !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("cancelled font read: %v", err)
 	}
@@ -812,11 +815,11 @@ func checkLegacyFaceCache(db *sql.DB, cache *store.Store, entries []fonts.Entry)
 		if lookup.hit {
 			return fmt.Errorf("v%d font cache snapshot was accepted", version)
 		}
-		fresh, err := reader.read(lookup)
+		fresh, err := reader.read(context.Background(), lookup)
 		if err != nil || !slices.EqualFunc(fresh, entries, fonts.Entry.Equal) {
 			return fmt.Errorf("v%d font index reread mismatch: %v", version, err)
 		}
-		reader.flush()
+		reader.flush(context.Background())
 		if loaded, ok := cache.Faces(entry.Path, entry.Size, entry.Modified); !ok || !slices.EqualFunc(loaded, entries, fonts.Entry.Equal) {
 			return fmt.Errorf("v%d font index rebuild mismatch", version)
 		}

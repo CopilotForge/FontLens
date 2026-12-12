@@ -44,12 +44,12 @@ func (reader *scanReader) lookup(path string) faceLookup {
 	return faceLookup{record: record, hit: hit}
 }
 
-func (reader *scanReader) read(lookup faceLookup) ([]fonts.Entry, error) {
+func (reader *scanReader) read(ctx context.Context, lookup faceLookup) ([]fonts.Entry, error) {
 	record := lookup.record
 	if lookup.err != nil || lookup.hit {
 		return record.Faces, lookup.err
 	}
-	faces, err := fonts.ReadIndex(record.Path)
+	faces, err := fonts.ReadIndexContext(ctx, record.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -60,15 +60,15 @@ func (reader *scanReader) read(lookup faceLookup) ([]fonts.Entry, error) {
 	if reader.store != nil {
 		reader.pending = append(reader.pending, record)
 		if len(reader.pending) >= 128 {
-			reader.flush()
+			reader.flush(ctx)
 		}
 	}
 	return record.Faces, nil
 }
 
-func (reader *scanReader) flush() {
+func (reader *scanReader) flush(ctx context.Context) {
 	if len(reader.pending) > 0 {
-		_ = reader.store.SaveFacesBatch(context.Background(), reader.pending)
+		_ = reader.store.SaveFacesBatch(ctx, reader.pending)
 		clear(reader.pending)
 		reader.pending = reader.pending[:0]
 	}
@@ -92,7 +92,7 @@ func (reader *scanReader) scan(ctx context.Context, root string, directory func(
 			if ctx.Err() != nil {
 				return
 			}
-			faces, err := reader.read(result)
+			faces, err := reader.read(ctx, result)
 			if err != nil {
 				report(paths[index], err)
 				continue
@@ -245,7 +245,7 @@ func (a *appState) refresh() {
 			if ctx.Err() != nil {
 				break
 			}
-			faces, err := reader.read(reader.lookup(path))
+			faces, err := reader.read(ctx, reader.lookup(path))
 			if err != nil {
 				report(fmt.Errorf("%s: %w", path, err))
 				continue
@@ -277,7 +277,7 @@ func (a *appState) refresh() {
 			})
 			flush()
 		}
-		reader.flush()
+		reader.flush(ctx)
 		a.window.Update(func() {
 			if current == a.scanID {
 				if ctx.Err() == nil && len(seen) != len(a.faces) {

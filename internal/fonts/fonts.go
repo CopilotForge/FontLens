@@ -121,7 +121,11 @@ func Read(path string) ([]Face, error) {
 }
 
 func ReadIndex(path string) ([]Entry, error) {
-	faces, err := read(context.Background(), path, -1, true)
+	return ReadIndexContext(context.Background(), path)
+}
+
+func ReadIndexContext(ctx context.Context, path string) ([]Entry, error) {
+	faces, err := read(ctx, path, -1, true)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +187,11 @@ func read(ctx context.Context, path string, selected int, indexOnly bool) ([]Fac
 	var directorySource opentype.Resource = contextReader{Resource: file, ctx: ctx}
 	directorySize := info.Size()
 	if strings.EqualFold(filepath.Ext(path), ".woff2") || strings.EqualFold(filepath.Ext(path), ".woff") {
-		sfnt, decodeErr := DecodeWebFont(path)
+		data, readErr := io.ReadAll(directorySource)
+		if readErr != nil {
+			return nil, readErr
+		}
+		sfnt, decodeErr := decodeWebFont(path, data)
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
