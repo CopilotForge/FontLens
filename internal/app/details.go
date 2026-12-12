@@ -131,7 +131,8 @@ func (a *appState) details(c *ui.Context, width float32) {
 		if a.selectedRow < 0 || a.selectedRow >= len(a.rows) {
 			a.releaseDetails()
 			ui.Text(c, a.t("字体详细信息", "Font details")).FontSize(18).Bold()
-			ui.Text(c, a.t("选择字体查看详情", "Select a font to view its details")).TextColor(c.Theme().TextMuted)
+			ui.Text(c, a.t("选择一款字体，查看字样、属性和字符集覆盖。", "Select a font to see its sample, properties, and character coverage.")).TextColor(c.Theme().TextMuted)
+			ui.Text(c, a.t("勾选 2–4 款字体，点击“对比”查看同一文案的效果。", "Select 2–4 checkboxes and click Compare to view the same text side by side.")).TextColor(c.Theme().TextMuted)
 			return
 		}
 		face := a.ensureDetails(a.rows[a.selectedRow])
@@ -264,7 +265,11 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 			}
 			ui.Divider(c)
 		}
-		ui.Row(c).Gap(8).Children(func() {
+		header := ui.Row
+		if a.language == english && previewWidth < 340 {
+			header = ui.Column
+		}
+		header(c).Gap(8).Children(func() {
 			ui.Text(c, a.t("字符集覆盖", "Character set coverage")).Bold().Grow(1)
 			if a.coverageLoading[a.coverageCacheKey(face.Entry)].show() {
 				ui.Text(c, a.t("更新中…", "Updating…")).TextColor(c.Theme().TextMuted)

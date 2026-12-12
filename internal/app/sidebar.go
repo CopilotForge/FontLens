@@ -160,9 +160,6 @@ func (a *appState) sidebar(c *ui.Context) {
 			a.table.ScrollTo(0, ui.Start)
 			a.saveSettings()
 		}
-		if ui.Button(c, a.t("刷新", "Refresh")).Clicked() {
-			a.refresh()
-		}
 		if a.scanning {
 			ui.Text(c, a.t("正在扫描…", "Scanning…")).TextColor(c.Theme().TextMuted)
 			if ui.Button(c, a.t("取消扫描", "Cancel scan")).Clicked() {
@@ -179,13 +176,20 @@ func (a *appState) sidebar(c *ui.Context) {
 				}
 			})
 		}
-		themes := []string{a.t("主题：跟随系统", "Theme: System"), a.t("主题：浅色", "Theme: Light"), a.t("主题：深色", "Theme: Dark")}
-		if ui.Button(c, themes[a.themeMode]).Clicked() {
-			a.themeMode = (a.themeMode + 1) % len(themes)
-			a.applyTheme()
-			a.saveSettings()
-		}
-		ui.Button(c, a.t("English", "中文")).Tooltip(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
+		ui.Row(c).Gap(6).Children(func() {
+			refresh := a.t("刷新", "Refresh")
+			if ui.Button(c, "\ue72c").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(refresh).Tooltip(refresh).Clicked() {
+				a.refresh()
+			}
+			themes := []string{a.t("跟随系统", "System"), a.t("浅色", "Light"), a.t("深色", "Dark")}
+			label := a.t("主题：", "Theme: ") + themes[a.themeMode]
+			if ui.Button(c, themes[a.themeMode]).Grow(1).Height(32).Padding(0, 6).Label(label).Tooltip(a.t("切换主题", "Change theme")).Clicked() {
+				a.themeMode = (a.themeMode + 1) % len(themes)
+				a.applyTheme()
+				a.saveSettings()
+			}
+			ui.Button(c, a.t("English", "中文")).Height(32).Padding(0, 8).Tooltip(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
+		})
 	})
 }
 

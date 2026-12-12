@@ -39,6 +39,7 @@ type appState struct {
 	detailLoading     *loadingHint
 	detailPending     *detailResult
 	leftWidth         float32
+	sidebarHidden     bool
 	centerWidth       float32
 	sources           []string
 	sourceNames       map[string]string
@@ -151,16 +152,26 @@ func (a *appState) view(c *ui.Context) {
 	width, _ := c.Size()
 	leftWidth, centerWidth := a.leftWidth, a.centerWidth
 	paneScale := min(float32(1), width/1024)
-	leftWidth = min(leftWidth, width-800*paneScale)
+	leftWidth = min(max(leftWidth, 196*paneScale), width-800*paneScale)
 	centerAndDetailWidth := width - leftWidth - 2
-	centerWidth = min(centerWidth, centerAndDetailWidth-280*paneScale)
-	if ui.Split(c, &leftWidth, func() { a.sidebar(c) }, func() {
+	if a.sidebarHidden {
+		centerAndDetailWidth = width - 1
+		centerWidth += leftWidth
+	}
+	centerWidth = min(max(centerWidth, 420*paneScale), centerAndDetailWidth-280*paneScale)
+	panes := func() {
 		if ui.Split(c, &centerWidth, func() { a.browser(c, centerWidth) }, func() {
 			a.details(c, centerAndDetailWidth-centerWidth)
 		}).Fill().Changed() {
 			a.centerWidth = centerWidth
+			if a.sidebarHidden {
+				a.centerWidth -= leftWidth
+			}
 		}
-	}).Fill().Changed() {
+	}
+	if a.sidebarHidden {
+		panes()
+	} else if ui.Split(c, &leftWidth, func() { a.sidebar(c) }, panes).Fill().Changed() {
 		a.leftWidth = leftWidth
 	}
 	a.renameFolderDialog(c)

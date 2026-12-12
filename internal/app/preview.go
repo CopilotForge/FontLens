@@ -193,20 +193,16 @@ func (a *appState) previewToolbar(c *ui.Context) {
 			a.saveSettings()
 		}
 	})
-	ui.Row(c).Gap(8).Children(func() {
-		if ui.Button(c, a.t("字号 −", "Size −")).Clicked() && a.previewSize > 14 {
-			a.previewSize -= 2
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		size, spacing := float64(a.previewSize), float64(a.previewLineHeight)
+		sizeLabel, spacingLabel := a.t("字号 (px)", "Size (px)"), a.t("行距 (×)", "Spacing (×)")
+		ui.Text(c, sizeLabel).SingleLine()
+		if ui.NumberInput(c, &size, 14, 48, 2).Width(110).Label(sizeLabel).Changed() {
+			a.previewSize = float32(size)
 		}
-		ui.Textf(c, "%.0f px", a.previewSize)
-		if ui.Button(c, a.t("字号 +", "Size +")).Clicked() && a.previewSize < 48 {
-			a.previewSize += 2
-		}
-		if ui.Button(c, a.t("行距 −", "Spacing −")).Clicked() {
-			a.previewLineHeight = max(1.0, a.previewLineHeight-0.1)
-		}
-		ui.Textf(c, a.t("行距 %.1f×", "Line spacing %.1f×"), a.previewLineHeight)
-		if ui.Button(c, a.t("行距 +", "Spacing +")).Clicked() {
-			a.previewLineHeight = min(2.0, a.previewLineHeight+0.1)
+		ui.Text(c, spacingLabel).SingleLine().Margin(0, 0, 0, 8)
+		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(110).Label(spacingLabel).Changed() {
+			a.previewLineHeight = float32(spacing)
 		}
 	})
 }

@@ -10,9 +10,9 @@ Choose **All fonts** or **System fonts** in the sidebar. FontLens uses DirectWri
 
 Added root folders have a solid folder icon with a house symbol and a bold label, with the full path below. Subfolders have an outlined icon. To change a root folder's label, right-click it, choose **Rename…**, enter a display name, and click **Save** or press Enter. FontLens saves the label and continues to use the original folder path.
 
-Use the **Theme** button in the sidebar to cycle through the system, light, and dark themes. FontLens restores the selected theme on the next launch.
+The middle button at the bottom of the sidebar shows the current theme. Click it to cycle through the system, light, and dark themes. FontLens restores the selected theme on the next launch.
 
-Drag the dividers to resize the sidebar, font list, or details pane. You can also resize the two panes on the **Character set support** page. FontLens restores those widths and the font list's column widths on the next launch.
+The menu button to the left of the search box hides or shows the sidebar. Drag the dividers to resize the sidebar, font list, or details pane. You can also resize the two panes on the **Character set support** page. FontLens restores those widths and the font list's column widths on the next launch.
 
 Each row in the font list represents a font face. Within the current folder and format filter, FontLens shows the first face found for each full name, ignoring case and surrounding whitespace. Weights and styles with distinct full names appear separately. The sidebar counts distinct full names within each source or folder.
 

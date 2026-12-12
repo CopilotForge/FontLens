@@ -249,6 +249,13 @@ func (a *appState) browser(c *ui.Context, width float32) {
 	}
 	ui.Column(c).Fill().Padding(padding).Gap(12).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
+			toggle := a.t("收起字体目录", "Hide font folders")
+			if a.sidebarHidden {
+				toggle = a.t("展开字体目录", "Show font folders")
+			}
+			if ui.Button(c, "\ue700").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(toggle).Tooltip(toggle).Clicked() {
+				a.sidebarHidden = !a.sidebarHidden
+			}
 			if ui.SearchField(c, &a.query).Placeholder(a.t("搜索字体全名、家族名或文件名", "Search by font name, family, or file name")).Grow(1).Changed() {
 				a.rebuild()
 				a.table.ScrollTo(0, ui.Start)
