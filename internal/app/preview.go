@@ -7,11 +7,10 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"time"
 
 	"fontlens/internal/fonts"
 	"fontlens/internal/preview"
-	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/foundation"
-	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/ui/hidpi"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,14 +35,22 @@ type previewSlot struct {
 }
 
 type previewKey struct {
-	slot     previewSlot
-	settings string
+	slot                    previewSlot
+	sample, axes            string
+	size, lineHeight, scale float32
+	width, height           int
 }
 
 type displayedPreview struct {
+	key           previewKey
 	bitmap        *ui.Bitmap
 	width, height float32
 	offsetY       float32
+}
+
+type previewTarget struct {
+	key previewKey
+	due time.Time
 }
 
 type bitmapCache struct {
@@ -129,7 +136,7 @@ func (a *appState) compareView(c *ui.Context) {
 			}
 			ui.Textf(c, a.t("字体对比 · %d 款", "Font comparison · %d fonts"), len(faces)).FontSize(22).Bold()
 		})
-		a.previewToolbar(c)
+		a.previewToolbar(c, width)
 		a.syncPreviews(c, faces, a.previewText, a.previewSize, previewWidth, 0)
 		ui.Scroll(c).Grow(1).MarginEnd(-outerPadding).PaddingEnd(outerPadding).Gap(gap).Children(func() {
 			for start := 0; start < len(faces); start += columns {
@@ -153,7 +160,7 @@ func (a *appState) compareView(c *ui.Context) {
 	})
 }
 
-func (a *appState) previewToolbar(c *ui.Context) {
+func (a *appState) previewToolbar(c *ui.Context, width float32) {
 	ui.Row(c).Gap(8).Children(func() {
 		if ui.TextInput(c, &a.previewText).Placeholder(a.t("输入预览文案", "Enter preview text")).Grow(1).Changed() {
 			if a.previewPreset == customPreviewPreset {
@@ -164,7 +171,9 @@ func (a *appState) previewToolbar(c *ui.Context) {
 				}
 				a.previewOverrides[a.previewPreset] = a.previewText
 			}
-			a.saveSettings()
+			const delay = 300 * time.Millisecond
+			a.savePreviewAt = c.Now().Add(delay)
+			c.After(delay)
 		}
 		labels := []string{a.t(customPreviewPreset, "Custom")}
 		keys := []string{customPreviewPreset}
@@ -189,20 +198,20 @@ func (a *appState) previewToolbar(c *ui.Context) {
 			a.saveSettings()
 		}
 	})
-	ui.Row(c).Gap(8).Children(func() {
-		if ui.Button(c, a.t("字号 −", "Size −")).Clicked() && a.previewSize > 14 {
-			a.previewSize -= 2
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		size, spacing := float64(a.previewSize), float64(a.previewLineHeight)
+		sizeLabel, spacingLabel := a.t("字号 (px)", "Size (px)"), a.t("行距 (×)", "Spacing (×)")
+		const fieldWidth = 110
+		if width < 540 {
+			sizeLabel, spacingLabel = "px", "×"
 		}
-		ui.Textf(c, "%.0f px", a.previewSize)
-		if ui.Button(c, a.t("字号 +", "Size +")).Clicked() && a.previewSize < 48 {
-			a.previewSize += 2
+		ui.Text(c, sizeLabel).SingleLine()
+		if ui.NumberInput(c, &size, 14, 48, 2).Width(fieldWidth).Label(a.t("字号 (px)", "Size (px)")).Changed() {
+			a.previewSize = float32(size)
 		}
-		if ui.Button(c, a.t("行距 −", "Spacing −")).Clicked() {
-			a.previewLineHeight = max(1.0, a.previewLineHeight-0.1)
-		}
-		ui.Textf(c, a.t("行距 %.1f×", "Line spacing %.1f×"), a.previewLineHeight)
-		if ui.Button(c, a.t("行距 +", "Spacing +")).Clicked() {
-			a.previewLineHeight = min(2.0, a.previewLineHeight+0.1)
+		ui.Text(c, spacingLabel).SingleLine().Margin(0, 0, 0, 8)
+		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(fieldWidth).Label(a.t("行距 (×)", "Spacing (×)")).Changed() {
+			a.previewLineHeight = float32(spacing)
 		}
 	})
 }
@@ -226,33 +235,35 @@ func (a *appState) selectPreviewPreset(label string) {
 }
 
 func (a *appState) previewKey(face fonts.Entry, sample string, size float32, width, height int, scale float32) previewKey {
-	settings := fmt.Sprintf("%g:%g:%d:%d:%g:%s", size, a.previewLineHeight, width, height, scale, sample)
-	axes := a.axisValues[face.ID()]
+	key := previewKey{
+		slot:   previewSlot{font: face.ID(), size: face.Size, modified: face.Modified, view: "list"},
+		sample: sample, size: size, lineHeight: 1.5, scale: scale, width: width, height: height,
+	}
+	axes := a.axisValues[key.slot.font]
 	tags := make([]string, 0, len(axes))
 	for tag := range axes {
 		tags = append(tags, tag)
 	}
 	slices.Sort(tags)
 	for _, tag := range tags {
-		settings += fmt.Sprintf(":%s=%.3f", tag, axes[tag])
+		key.axes += fmt.Sprintf(":%s=%g", tag, float32(axes[tag]))
 	}
-	view := "list"
 	if width > 0 {
-		view = "details"
+		key.lineHeight = a.previewLineHeight
+		key.slot.view = "details"
 		if a.comparePage {
-			view = "compare"
+			key.slot.view = "compare"
 		}
 	}
-	return previewKey{slot: previewSlot{font: face.ID(), size: face.Size, modified: face.Modified, view: view}, settings: settings}
+	return key
 }
 
-func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, width, height int, scale float32) previewKey {
+func (a *appState) ensurePreview(face fonts.Entry, key previewKey) previewKey {
 	if a.previewLoading == nil {
 		a.previewLast = make(map[previewSlot]displayedPreview)
 		a.previewLoading = make(map[previewKey]*previewRequest)
 		a.previewErrors = make(map[previewKey]error)
 	}
-	key := a.previewKey(face, sample, size, width, height, scale)
 	cache := a.previewCache(key)
 	if cache.bitmap(key) != nil || a.previewLoading[key] != nil || a.previewErrors[key] != nil {
 		cache.touch(key)
@@ -261,14 +272,13 @@ func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, 
 	ctx, cancel := context.WithCancel(context.Background())
 	request := &previewRequest{cancel: cancel, hint: newLoadingHint(a.window)}
 	a.previewLoading[key] = request
-	lineHeight := a.previewLineHeight
 	axes := make(map[string]float32)
-	for tag, value := range a.axisValues[face.ID()] {
+	for tag, value := range a.axisValues[key.slot.font] {
 		axes[tag] = float32(value)
 	}
 	go func() {
 		// Cache white glyphs and tint them when drawing so theme animation reuses the bitmap.
-		bitmap, err := preview.Render(ctx, face.Path, face.Index, axes, sample, size, lineHeight, width, height, scale, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+		bitmap, err := preview.Render(ctx, face.Path, face.Index, axes, key.sample, key.size, key.lineHeight, key.width, key.height, key.scale, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 		if ctx.Err() != nil {
 			cancel()
 			return
@@ -287,6 +297,11 @@ func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, 
 				a.previewErrors[key] = err
 				return
 			}
+			if last, ok := a.previewLast[key.slot]; ok && last.key != key {
+				if previous := cache.recent[last.key]; previous != nil {
+					cache.remove(previous)
+				}
+			}
 			cache.put(key, ui.NewBitmap(bitmap.RGBA), bitmap.AllGlyphsMissing)
 		})
 	}()
@@ -300,6 +315,11 @@ func (a *appState) cancelPreview(key previewKey, request *previewRequest) {
 }
 
 func (a *appState) cancelPreviews(wanted map[previewKey]bool) {
+	for slot := range a.previewTargets {
+		if !a.previewSlots[slot] {
+			delete(a.previewTargets, slot)
+		}
+	}
 	for slot := range a.previewLast {
 		if !a.previewSlots[slot] {
 			delete(a.previewLast, slot)
@@ -331,8 +351,11 @@ func (a *appState) pruneFamilyPreviews() {
 		if !ok {
 			return false
 		}
-		entry := &a.browserEntries[index]
-		return entry.inResults && entry.face.Family != "" && entry.face.Size == slot.size && entry.face.Modified == slot.modified
+		if index >= len(a.browserEntries) {
+			return false
+		}
+		entry := a.browserEntries[index]
+		return a.matches[entry.key] == entry && entry.Family != "" && entry.Size == slot.size && entry.Modified == slot.modified
 	}
 	for key, item := range a.familyPreviews.recent {
 		if !retained(key.slot) {
@@ -370,10 +393,22 @@ func (a *appState) syncPreviews(c *ui.Context, faces []fonts.Entry, sample strin
 }
 
 func (a *appState) syncPreview(c *ui.Context, face fonts.Entry, sample string, size float32, width, height int) previewKey {
-	scale := float32(hidpi.GetDpiForWindow(foundation.HWND(a.window.NativeHandle()))) / 96
-	key := a.ensurePreview(face, sample, size, width, height, scale)
+	key := a.previewKey(face, sample, size, width, height, a.previewScale)
 	a.previewWanted[key] = true
 	a.previewSlots[key.slot] = true
+	target, exists := a.previewTargets[key.slot]
+	if !exists || key != target.key {
+		target = previewTarget{key: key}
+		if exists && a.previewCache(key).bitmap(key) == nil {
+			target.due = c.Now().Add(55 * time.Millisecond)
+		}
+		a.previewTargets[key.slot] = target
+	}
+	if wait := target.due.Sub(c.Now()); wait > 0 {
+		c.After(wait)
+	} else {
+		a.ensurePreview(face, key)
+	}
 	return key
 }
 
@@ -382,7 +417,7 @@ func (a *appState) previewView(c *ui.Context, face fonts.Entry, size float32, wi
 }
 
 func (a *appState) previewTextView(c *ui.Context, face fonts.Entry, sample string, size float32, width, height int) ui.Element {
-	scale := float32(hidpi.GetDpiForWindow(foundation.HWND(a.window.NativeHandle()))) / 96
+	scale := a.previewScale
 	key := a.previewKey(face, sample, size, width, height, scale)
 	slot := key.slot
 	cache := a.previewCache(key)
@@ -398,7 +433,7 @@ func (a *appState) previewTextView(c *ui.Context, face fonts.Entry, sample strin
 			return ui.Text(c, a.t("当前字体不含这段文字的字形", "This font has no glyphs for the preview text")).TextColor(c.Theme().TextMuted)
 		}
 		bitmap := entry.bitmap
-		frame := displayedPreview{bitmap: bitmap, width: float32(width), height: float32(height)}
+		frame := displayedPreview{key: key, bitmap: bitmap, width: float32(width), height: float32(height)}
 		if width == 0 {
 			pixelWidth, _ := ui.ImageSize(bitmap)
 			frame.width = pixelWidth / scale

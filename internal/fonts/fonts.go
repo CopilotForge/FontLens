@@ -101,15 +101,21 @@ type Face struct {
 
 func (f Face) HasUnicodeCmap() bool { return f.Cmap != "" }
 
-func DecodeWebFont(path string) ([]byte, error) {
+func DecodeWebFont(ctx context.Context, path string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return decodeWebFont(path, data)
+	return decodeWebFont(ctx, path, data)
 }
 
-func decodeWebFont(path string, data []byte) ([]byte, error) {
+func decodeWebFont(ctx context.Context, path string, data []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.EqualFold(filepath.Ext(path), ".woff2") {
 		return webfont.ParseWOFF2(data)
 	}
@@ -121,7 +127,11 @@ func Read(path string) ([]Face, error) {
 }
 
 func ReadIndex(path string) ([]Entry, error) {
-	faces, err := read(context.Background(), path, -1, true)
+	return ReadIndexContext(context.Background(), path)
+}
+
+func ReadIndexContext(ctx context.Context, path string) ([]Entry, error) {
+	faces, err := read(ctx, path, -1, true)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +193,11 @@ func read(ctx context.Context, path string, selected int, indexOnly bool) ([]Fac
 	var directorySource opentype.Resource = contextReader{Resource: file, ctx: ctx}
 	directorySize := info.Size()
 	if strings.EqualFold(filepath.Ext(path), ".woff2") || strings.EqualFold(filepath.Ext(path), ".woff") {
-		sfnt, decodeErr := DecodeWebFont(path)
+		data, readErr := io.ReadAll(directorySource)
+		if readErr != nil {
+			return nil, readErr
+		}
+		sfnt, decodeErr := decodeWebFont(ctx, path, data)
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -354,7 +368,7 @@ func ReadRawTable(path string, faceIndex int, tag string) ([]byte, error) {
 	defer file.Close()
 	var resource opentype.Resource = file
 	if strings.EqualFold(filepath.Ext(path), ".woff2") || strings.EqualFold(filepath.Ext(path), ".woff") {
-		data, decodeErr := DecodeWebFont(path)
+		data, decodeErr := DecodeWebFont(context.Background(), path)
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -408,7 +422,7 @@ func OpenTablePages(face Entry, table Table) (*TablePages, error) {
 		if err != nil {
 			return nil, err
 		}
-		decoded, err := decodeWebFont(face.Path, data)
+		decoded, err := decodeWebFont(context.Background(), face.Path, data)
 		if err != nil {
 			return nil, err
 		}
@@ -417,6 +431,9 @@ func OpenTablePages(face Entry, table Table) (*TablePages, error) {
 			return nil, localize.Errorf("表 %s 超出字体数据范围", "Table %s extends past the font data", table.Tag)
 		}
 		pages.unpacked = decoded[table.Offset:end]
+		if len(pages.unpacked) < len(decoded)/2 {
+			pages.unpacked = bytes.Clone(pages.unpacked)
+		}
 	}
 	return pages, nil
 }
@@ -620,8 +637,8 @@ func readCmap(data []byte) (codepoints.Set, string, error) {
 	return nil, "", nil
 }
 
-func WalkFiles(ctx context.Context, root string, files func([]string), directory func(string), report func(string, error)) error {
-	paths := make([]string, 0, 8)
+func WalkFiles(ctx context.Context, root string, files func([]string), enterDirectory func(string) bool, report func(string, error)) error {
+	paths := make([]string, 0, 128)
 	flush := func() {
 		if len(paths) > 0 && ctx.Err() == nil {
 			files(paths)
@@ -639,8 +656,8 @@ func WalkFiles(ctx context.Context, root string, files func([]string), directory
 			}
 			if err != nil {
 				report(path, err)
-			} else {
-				directory(path)
+			} else if !enterDirectory(path) {
+				return filepath.SkipDir
 			}
 			return nil
 		}

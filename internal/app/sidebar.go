@@ -123,15 +123,20 @@ func (a *appState) sidebar(c *ui.Context) {
 				}
 				if isSource {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, label).FontSize(13).Bold().SingleLine().Tooltip(label)
+						ui.Text(c, label).FontSize(13).Bold().SingleLine()
 						ink := c.Theme().TextMuted
+						subtitle := node
+						if a.unavailable[node] {
+							subtitle = a.t("不可访问 · ", "Unavailable · ") + node
+							ink = c.Theme().Danger
+						}
 						if node == a.scope {
 							ink = c.Theme().AccentText
 						}
-						ui.Text(c, node).FontSize(12).TextColor(ink).SingleLine().Tooltip(node)
+						ui.Text(c, subtitle).FontSize(12).TextColor(ink).SingleLine().Tooltip(node)
 					})
 				} else {
-					ui.Text(c, label).FontSize(12).SingleLine().Grow(1).MinWidth(0).Tooltip(label)
+					ui.Text(c, label).FontSize(12).SingleLine().Grow(1).MinWidth(0)
 				}
 				ui.Textf(c, "%d", a.count(node)).FontSize(12).SingleLine().Shrink(0)
 			})
@@ -155,16 +160,20 @@ func (a *appState) sidebar(c *ui.Context) {
 			}
 		}).Grow(1).MarginX(-8).PaddingEnd(trackWidth).Changed() {
 			a.scope = a.tree.Item(a.treeRow)
+			a.scrollResults = true
 			a.rebuild()
-			a.pruneFamilyPreviews()
-			a.table.ScrollTo(0, ui.Start)
 			a.saveSettings()
 		}
-		if ui.Button(c, a.t("刷新", "Refresh")).Clicked() {
-			a.refresh()
-		}
 		if a.scanning {
-			ui.Text(c, a.t("正在扫描…", "Scanning…")).TextColor(c.Theme().TextMuted)
+			source := a.t("系统字体", "System fonts")
+			if a.scanSource != "" {
+				source = a.folderName(a.scanSource)
+			}
+			ui.Column(c).Gap(4).Children(func() {
+				ui.Textf(c, a.t("正在扫描 · 已发现 %d 个字体面", "Scanning · %d faces found"), a.scanCount).FontSize(12)
+				ui.Text(c, source).FontSize(12).SingleLine().TextColor(c.Theme().TextMuted)
+				ui.Progress(c, -1).Height(3).Label(source)
+			})
 			if ui.Button(c, a.t("取消扫描", "Cancel scan")).Clicked() {
 				a.cancelScan()
 			}
@@ -172,20 +181,62 @@ func (a *appState) sidebar(c *ui.Context) {
 		if len(a.errors) > 0 && ui.Button(c, fmt.Sprintf(a.t("读取错误 (%d)", "Read errors (%d)"), len(a.errors))).Clicked() {
 			a.showErrors = !a.showErrors
 		}
-		if a.showErrors {
-			ui.Scroll(c).Height(160).MarginEnd(-sidePadding).PaddingEnd(sidePadding).Children(func() {
-				for _, err := range a.errors {
-					ui.Text(c, a.errorText(err)).FontSize(12)
-				}
-			})
+		if a.showErrors && len(a.errors) > 0 {
+			ui.List(c, nil, len(a.errors), func(index int) {
+				ui.Text(c, a.errorText(a.errors[index])).FontSize(12).Padding(4, 0)
+			}).Height(160).MarginEnd(-sidePadding).PaddingEnd(sidePadding)
 		}
-		themes := []string{a.t("主题：跟随系统", "Theme: System"), a.t("主题：浅色", "Theme: Light"), a.t("主题：深色", "Theme: Dark")}
-		if ui.Button(c, themes[a.themeMode]).Clicked() {
-			a.themeMode = (a.themeMode + 1) % len(themes)
-			a.applyTheme()
-			a.saveSettings()
+		ui.Row(c).Gap(6).Children(func() {
+			refresh := a.t("刷新", "Refresh")
+			if ui.Button(c, "\ue72c").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(refresh).Clicked() {
+				a.refresh()
+			}
+			cache := a.t("管理缓存", "Manage cache")
+			if ui.Button(c, "\ue713").Font("Segoe MDL2 Assets").Size(30, 32).Padding(0).Label(cache).Disabled(a.store == nil).Clicked() {
+				a.cacheSize, a.cacheError = a.store.Size()
+				a.cacheOpen = true
+			}
+			themes := []string{a.t("跟随系统", "System"), a.t("浅色", "Light"), a.t("深色", "Dark")}
+			label := a.t("主题：", "Theme: ") + themes[a.themeMode]
+			if ui.Button(c, themes[a.themeMode]).Grow(1).Height(32).Padding(0, 6).Label(label).Description(a.t("切换主题", "Change theme")).Clicked() {
+				a.themeMode = (a.themeMode + 1) % len(themes)
+				a.applyTheme()
+				a.saveSettings()
+			}
+			ui.Button(c, a.t("English", "中文")).Height(32).Padding(0, 8).Description(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
+		})
+	})
+}
+
+func (a *appState) cacheDialog(c *ui.Context) {
+	ui.Modal(c, &a.cacheOpen, func() {
+		ui.Text(c, a.t("管理缓存", "Manage cache")).FontSize(18).Bold()
+		ui.Textf(c, a.t("字体索引和覆盖统计占用 %.2f MiB", "Font index and coverage cache use %.2f MiB"), float64(a.cacheSize)/(1<<20))
+		ui.Text(c, a.t("清理后会在下次扫描和查看字体时重建缓存。字体、设置和导入的字表均保留。", "FontLens rebuilds the cache on the next scan and as you view fonts. Fonts, settings and imported character sets are preserved.")).Width(360)
+		if a.cacheError != nil {
+			ui.Text(c, a.errorText(a.cacheError)).Width(360).TextColor(c.Theme().Danger)
+		} else if a.scanning {
+			ui.Text(c, a.t("扫描完成后可以清理缓存。", "Wait for the scan to finish before clearing the cache."))
 		}
-		ui.Button(c, a.t("English", "中文")).Tooltip(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
+		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			if ui.Button(c, a.t("关闭", "Close")).Clicked() {
+				a.cacheOpen = false
+			}
+			if ui.Button(c, a.t("清理缓存", "Clear cache")).Disabled(a.scanning || a.cacheClearing).Clicked() {
+				a.cacheClearing = true
+				go func() {
+					err := a.store.Clear()
+					size, statErr := a.store.Size()
+					a.window.Update(func() {
+						a.cacheClearing = false
+						a.cacheSize, a.cacheError = size, err
+						if err == nil {
+							a.cacheError = statErr
+						}
+					})
+				}()
+			}
+		})
 	})
 }
 
@@ -203,7 +254,7 @@ func (a *appState) folderName(path string) string {
 func (a *appState) renameFolderDialog(c *ui.Context) {
 	ui.Modal(c, &a.renameOpen, func() {
 		ui.Text(c, a.t("重命名根文件夹", "Rename root folder")).FontSize(18).Bold()
-		ui.Text(c, a.renameSource).TextColor(c.Theme().TextMuted).SingleLine().Tooltip(a.renameSource)
+		ui.Text(c, a.renameSource).TextColor(c.Theme().TextMuted).SingleLine()
 		input := ui.TextInput(c, &a.renameName).Placeholder(a.t("文件夹显示名称", "Folder display name")).Width(360).AutoFocus()
 		name := strings.TrimSpace(a.renameName)
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
@@ -226,8 +277,8 @@ func (a *appState) removeFolder(path string) {
 	a.sources = slices.DeleteFunc(a.sources, func(source string) bool { return source == path })
 	delete(a.sourceNames, path)
 	a.scope = "custom"
+	a.browserReset = true
 	a.rebuild()
-	a.pruneFamilyPreviews()
 	a.saveSettings()
 	a.refresh()
 }
@@ -260,6 +311,7 @@ func (a *appState) addFolder(input string) {
 		return
 	}
 	a.sources = append(a.sources, path)
+	a.browserReset = true
 	a.saveSettings()
 	a.refresh()
 }

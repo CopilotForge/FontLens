@@ -45,6 +45,7 @@ func (a *appState) fontName(face fonts.Entry) string {
 }
 
 func (a *appState) toggleLanguage() {
+	a.metadataRows = nil
 	a.language = a.t(english, chinese)
 	a.languageOverride = a.language
 	mygo.App.SetLanguages(a.language)

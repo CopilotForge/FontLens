@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -20,7 +21,7 @@ import (
 
 const (
 	faceVersion     = 15
-	coverageVersion = 11
+	coverageVersion = 12
 )
 
 var gzipReaders sync.Pool
@@ -30,7 +31,10 @@ const saveFacesSQL = `INSERT INTO faces(path,size,modified,version,payload) VALU
 	ON CONFLICT(path) DO UPDATE SET size=excluded.size, modified=excluded.modified,
 	version=excluded.version, payload=excluded.payload`
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	path string
+}
 
 type cachedFaces struct {
 	size, modified int64
@@ -79,8 +83,16 @@ func (s *Store) SaveFacesBatch(ctx context.Context, records []FaceRecord) error 
 	return tx.Commit()
 }
 
-func (s *Store) LoadFaces(ctx context.Context) (*FaceCache, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT path,size,modified,payload FROM faces WHERE version=?`, faceVersion)
+func (s *Store) LoadFaces(ctx context.Context, paths ...string) (*FaceCache, error) {
+	query := `SELECT path,size,modified,payload FROM faces WHERE version=?`
+	args := []any{faceVersion}
+	if len(paths) > 0 {
+		query += ` AND path IN (?` + strings.Repeat(",?", len(paths)-1) + `)`
+		for _, path := range paths {
+			args = append(args, path)
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -156,10 +168,103 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	db.SetMaxOpenConns(1)
+	return &Store{db: db, path: path}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) Size() (int64, error) {
+	info, err := os.Stat(s.path)
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}
+
+type CacheKeys struct {
+	Files    map[string]struct{}
+	Coverage map[string]struct{}
+}
+
+func (s *Store) CacheKeys(ctx context.Context) (CacheKeys, error) {
+	keys := CacheKeys{Files: make(map[string]struct{}), Coverage: make(map[string]struct{})}
+	rows, err := s.db.QueryContext(ctx, `SELECT path,0 FROM faces WHERE version=? UNION ALL SELECT key,1 FROM coverage WHERE version=?`, faceVersion, coverageVersion)
+	if err != nil {
+		return CacheKeys{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var isCoverage bool
+		if err := rows.Scan(&key, &isCoverage); err != nil {
+			return CacheKeys{}, err
+		}
+		if isCoverage {
+			keys.Coverage[key] = struct{}{}
+		} else {
+			keys.Files[key] = struct{}{}
+		}
+	}
+	return keys, rows.Err()
+}
+
+func (s *Store) Prune(ctx context.Context, stale CacheKeys) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, group := range []struct {
+		query string
+		keys  map[string]struct{}
+	}{
+		{`DELETE FROM faces WHERE path=?`, stale.Files},
+		{`DELETE FROM coverage WHERE key=?`, stale.Coverage},
+	} {
+		if len(group.keys) == 0 {
+			continue
+		}
+		statement, err := tx.PrepareContext(ctx, group.query)
+		if err != nil {
+			return err
+		}
+		defer statement.Close()
+		for key := range group.keys {
+			if _, err := statement.ExecContext(ctx, key); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM faces WHERE version < ?`, faceVersion); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM coverage WHERE version < ?`, coverageVersion); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	var compact bool
+	if err := s.db.QueryRowContext(ctx, `SELECT freelist_count * page_size >= 4194304 AND freelist_count * 4 >= page_count
+		FROM pragma_freelist_count, pragma_page_size, pragma_page_count`).Scan(&compact); err != nil {
+		return err
+	}
+	if compact {
+		_, err = s.db.ExecContext(ctx, `VACUUM`)
+	}
+	return err
+}
+
+func (s *Store) Clear() error {
+	_, err := s.db.Exec(`DELETE FROM faces; DELETE FROM coverage; VACUUM`)
+	return err
+}
+
+func (s *Store) PruneCoverage(suffix string) error {
+	_, err := s.db.Exec(`DELETE FROM coverage WHERE key NOT LIKE ?`, "%"+suffix)
+	return err
+}
 
 func (s *Store) Faces(path string, size, modified int64) ([]fonts.Entry, bool) {
 	var payload []byte
@@ -192,12 +297,15 @@ func (s *Store) Coverage(key string) (coverage.Result, bool) {
 	return result, true
 }
 
-func (s *Store) SaveCoverage(key string, result coverage.Result) error {
+func (s *Store) SaveCoverage(ctx context.Context, key string, result coverage.Result) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	payload, err := encode(result)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO coverage(key,version,payload) VALUES(?,?,?)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO coverage(key,version,payload) VALUES(?,?,?)
 		ON CONFLICT(key) DO UPDATE SET version=excluded.version, payload=excluded.payload`, key, coverageVersion, payload)
 	return err
 }

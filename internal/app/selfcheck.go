@@ -67,9 +67,33 @@ func selfCheck(fontPath, sample string) error {
 	if _, err := coverage.AnalyzeWithContext(&cancelCheckContext{Context: context.Background(), checks: 3}, nil, nil); !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("in-progress coverage cancellation: %v", err)
 	}
-	expectedTotals := []int{6763, 20923, 27584, 27780, 97908, 8105, 3500, 3000, 1605, 13706, 5033, 6879, 11209, 8224, 11172}
+	expectedTotals := []int{6763, 20923, 13706, 27584, 27780, 97908, 8105, 3500, 3000, 1605, 5033, 6879, 11209, 8224, 11172}
 	if len(result.Charsets) != len(expectedTotals) {
 		return fmt.Errorf("builtin charset count mismatch")
+	}
+	if result.Charsets[2].ID != "big5" {
+		return fmt.Errorf("Big5 must be third in the default charset order")
+	}
+	ordered := appState{charsetOrder: []string{"big5", "removed", "big5", "file:sample.txt", "gbk"}}
+	ordered.charsetDraft = ordered.orderedCharsets(contextResult.Charsets)
+	moveCharset(ordered.charsetDraft, 1, 0)
+	if len(ordered.charsetDraft) != len(contextResult.Charsets) || ordered.charsetDraft[0].ID != "file:sample.txt" ||
+		ordered.charsetDraft[1].ID != "big5" || ordered.charsetDraft[2].ID != "gbk" || ordered.charsetDraft[3].ID != "gb2312" ||
+		contextResult.Charsets[0].ID != "gb2312" {
+		return fmt.Errorf("custom charset order mismatch")
+	}
+	cards := appState{coverageQuery: "gb"}
+	visible := cards.filterCoverage(result.Charsets)
+	if len(visible) < 3 || visible[2].ID == "big5" {
+		return fmt.Errorf("filtered charset list mismatch")
+	}
+	cards.moveVisibleCharset(result.Charsets, visible, 0, 2)
+	if cards.filterCoverage(result.Charsets)[2].ID != "gb2312" || cards.charsetOrder[2] != "big5" || result.Charsets[0].ID != "gb2312" {
+		return fmt.Errorf("dragging filtered charsets changed hidden rows or defaults")
+	}
+	cards.moveVisibleCharset(result.Charsets, cards.filterCoverage(result.Charsets), 2, 0)
+	if len(cards.charsetOrder) != 0 {
+		return fmt.Errorf("dragging back did not restore the default charset order")
 	}
 	for i, total := range expectedTotals {
 		row := result.Charsets[i]
@@ -209,6 +233,26 @@ func checkScopeCounts() error {
 }
 
 func checkNameSorting() error {
+	weights := appState{scope: "all", sortMode: 1, faces: []fonts.Entry{
+		{Path: "w10.ttf", FullName: "Example W10", ListName: "Example"},
+		{Path: "w2.ttf", FullName: "Example W2", ListName: "Example"},
+	}}
+	weights.rebuild()
+	if weights.rows[0].FullName != "Example W2" {
+		return fmt.Errorf("family weights are not in natural order")
+	}
+	weights.faces = append(weights.faces, fonts.Entry{Path: "w1.ttf", FullName: "Example W1", ListName: "Example"})
+	weights.query = "w1"
+	weights.rebuild()
+	if len(weights.rows) != 2 || weights.rows[0].FullName != "Example W1" {
+		return fmt.Errorf("new weight missing from filtered order")
+	}
+	weights.query = ""
+	weights.sortMode = 0
+	weights.rebuild()
+	if weights.rows[0].FullName != "Example W10" {
+		return fmt.Errorf("original font order was not restored")
+	}
 	for _, names := range [][2]string{{"Font 10", "font 2"}, {"字体 10", "字体 2"}, {"École 10", "école 2"}, {"Font 2", "font 02"}} {
 		app := appState{scope: "all", faces: []fonts.Entry{
 			{Path: "b.ttf", FullName: names[0]},
@@ -336,9 +380,9 @@ func checkBrowserMetadata() error {
 
 func checkPreviewCache() error {
 	cache := bitmapCache{}
-	old := previewKey{settings: "old"}
-	recent := previewKey{settings: "recent"}
-	newest := previewKey{settings: "new"}
+	old := previewKey{sample: "old"}
+	recent := previewKey{sample: "recent"}
+	newest := previewKey{sample: "new"}
 	for _, key := range []previewKey{old, recent, newest} {
 		cache.put(key, ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 2, 2))), false)
 	}
@@ -364,6 +408,10 @@ func checkPreviewCache() error {
 	entry := fonts.Entry{Path: "cached-preview.ttf", Family: "Cached"}
 	key := app.previewKey(entry, entry.Family, 28, 0, 44, 1)
 	sample := app.previewKey(entry, "sample", 28, 260, 52, 1)
+	app.previewLineHeight = 2
+	if app.previewKey(entry, entry.Family, 28, 0, 44, 1) != key || app.previewKey(entry, "sample", 28, 260, 52, 1) == sample {
+		return fmt.Errorf("line spacing must only affect wrapped previews")
+	}
 	app.comparePage = true
 	compare := app.previewKey(entry, "sample", 28, 260, 0, 1)
 	app.comparePage = false
@@ -374,7 +422,7 @@ func checkPreviewCache() error {
 	app.samplePreviews.put(sample, bitmap, false)
 	app.familyPreviews.put(key, bitmap, false)
 	app.cancelPreviews(nil)
-	if app.familyPreviews.bitmap(key) != bitmap || app.ensurePreview(entry, entry.Family, 28, 0, 44, 1) != key || len(app.previewLoading) != 0 {
+	if app.familyPreviews.bitmap(key) != bitmap || app.ensurePreview(entry, key) != key || len(app.previewLoading) != 0 {
 		return fmt.Errorf("recent preview was rendered again after leaving the viewport")
 	}
 	for index := range 928 {
@@ -430,6 +478,9 @@ func checkFont(path, sample string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
+	if _, err := fonts.ReadIndexContext(ctx, path); !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("cancelled font index read: %v", err)
+	}
 	if _, err := fonts.ReadFaceContext(ctx, path, 0); !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("cancelled font read: %v", err)
 	}
@@ -444,7 +495,7 @@ func checkFont(path, sample string) error {
 		return err
 	}
 	if faces[0].Format == "WOFF" || faces[0].Format == "WOFF2" {
-		container, err = fonts.DecodeWebFont(path)
+		container, err = fonts.DecodeWebFont(context.Background(), path)
 		if err != nil {
 			return err
 		}
@@ -683,7 +734,10 @@ func checkStore(path string, faces []fonts.Face) error {
 	}
 	key := coverageKey(face.Entry)
 	result := coverage.Analyze(face.Characters)
-	if err := cache.SaveCoverage(key, result); err != nil {
+	if err := cache.SaveCoverage(ctx, key, result); !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("coverage cache cancellation: %v", err)
+	}
+	if err := cache.SaveCoverage(context.Background(), key, result); err != nil {
 		return err
 	}
 	cached, found := cache.Coverage(key)
@@ -756,6 +810,29 @@ func checkStore(path string, faces []fonts.Face) error {
 	for err := range failures {
 		return err
 	}
+	keys, err := cache.CacheKeys(context.Background())
+	if err != nil || len(keys.Files) != len(records)+1 || len(keys.Coverage) != 1 {
+		return fmt.Errorf("cache inventory mismatch: %v", err)
+	}
+	delete(keys.Files, path)
+	if err := cache.Prune(context.Background(), keys); err != nil {
+		return err
+	}
+	batch, err := cache.LoadFaces(context.Background(), path, records[0].Path)
+	if err != nil {
+		return err
+	}
+	_, kept := batch.Faces(path, face.Size, face.Modified)
+	_, removed := batch.Faces(records[0].Path, face.Size, face.Modified)
+	if _, exists := cache.Coverage(key); exists || !kept || removed {
+		return fmt.Errorf("cache pruning mismatch")
+	}
+	if err := cache.Clear(); err != nil {
+		return err
+	}
+	if _, found := cache.Faces(path, face.Size, face.Modified); found {
+		return fmt.Errorf("cleared cache retained font index")
+	}
 	return nil
 }
 
@@ -777,11 +854,11 @@ func checkLegacyFaceCache(db *sql.DB, cache *store.Store, entries []fonts.Entry)
 		if lookup.hit {
 			return fmt.Errorf("v%d font cache snapshot was accepted", version)
 		}
-		fresh, err := reader.read(lookup)
+		fresh, err := reader.read(context.Background(), lookup)
 		if err != nil || !slices.EqualFunc(fresh, entries, fonts.Entry.Equal) {
 			return fmt.Errorf("v%d font index reread mismatch: %v", version, err)
 		}
-		reader.flush()
+		reader.flush(context.Background())
 		if loaded, ok := cache.Faces(entry.Path, entry.Size, entry.Modified); !ok || !slices.EqualFunc(loaded, entries, fonts.Entry.Equal) {
 			return fmt.Errorf("v%d font index rebuild mismatch", version)
 		}

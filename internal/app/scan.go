@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +28,12 @@ type faceLookup struct {
 	err    error
 }
 
+func (reader *scanReader) prefetch(ctx context.Context, paths []string) {
+	if reader.store != nil {
+		reader.cache, _ = reader.store.LoadFaces(ctx, paths...)
+	}
+}
+
 func (reader *scanReader) lookup(path string) faceLookup {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -44,12 +49,12 @@ func (reader *scanReader) lookup(path string) faceLookup {
 	return faceLookup{record: record, hit: hit}
 }
 
-func (reader *scanReader) read(lookup faceLookup) ([]fonts.Entry, error) {
+func (reader *scanReader) read(ctx context.Context, lookup faceLookup) ([]fonts.Entry, error) {
 	record := lookup.record
 	if lookup.err != nil || lookup.hit {
 		return record.Faces, lookup.err
 	}
-	faces, err := fonts.ReadIndex(record.Path)
+	faces, err := fonts.ReadIndexContext(ctx, record.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -60,22 +65,23 @@ func (reader *scanReader) read(lookup faceLookup) ([]fonts.Entry, error) {
 	if reader.store != nil {
 		reader.pending = append(reader.pending, record)
 		if len(reader.pending) >= 128 {
-			reader.flush()
+			reader.flush(ctx)
 		}
 	}
 	return record.Faces, nil
 }
 
-func (reader *scanReader) flush() {
+func (reader *scanReader) flush(ctx context.Context) {
 	if len(reader.pending) > 0 {
-		_ = reader.store.SaveFacesBatch(context.Background(), reader.pending)
+		_ = reader.store.SaveFacesBatch(ctx, reader.pending)
 		clear(reader.pending)
 		reader.pending = reader.pending[:0]
 	}
 }
 
-func (reader *scanReader) scan(ctx context.Context, root string, directory func(string), visit func(fonts.Entry), report func(string, error)) error {
+func (reader *scanReader) scan(ctx context.Context, root string, enterDirectory func(string) bool, visit func(fonts.Entry), report func(string, error)) error {
 	return fonts.WalkFiles(ctx, root, func(paths []string) {
+		reader.prefetch(ctx, paths)
 		results := make([]faceLookup, len(paths))
 		lookup := func(start int) {
 			for index := start; index < len(paths) && ctx.Err() == nil; index += 2 {
@@ -92,7 +98,7 @@ func (reader *scanReader) scan(ctx context.Context, root string, directory func(
 			if ctx.Err() != nil {
 				return
 			}
-			faces, err := reader.read(result)
+			faces, err := reader.read(ctx, result)
 			if err != nil {
 				report(paths[index], err)
 				continue
@@ -101,7 +107,7 @@ func (reader *scanReader) scan(ctx context.Context, root string, directory func(
 				visit(face)
 			}
 		}
-	}, directory, report)
+	}, enterDirectory, report)
 }
 
 func systemSources() []string {
@@ -125,11 +131,15 @@ func (a *appState) refresh() {
 	a.scanID++
 	current := a.scanID
 	a.scanning = true
+	a.scanSource, a.scanCount = "", 0
+	a.unavailable = make(map[string]bool)
 	if a.faceIndex == nil {
 		a.faceIndex = make(map[string]int)
+		a.familyCounts = make(map[string]int)
 	}
 	a.dirs = make(map[string][]string)
 	a.errors = nil
+	a.showErrors = false
 	if a.systemIDs == nil {
 		a.systemIDs = make(map[string]bool)
 	}
@@ -137,10 +147,12 @@ func (a *appState) refresh() {
 		a.scopeCounts = make(map[string]int)
 	}
 	roots := slices.Clone(a.sources)
+	revision := a.charsetRevision
 	go func() {
 		reader := scanReader{store: a.store}
+		var stale store.CacheKeys
 		if a.store != nil {
-			reader.cache, _ = a.store.LoadFaces(ctx)
+			stale, _ = a.store.CacheKeys(ctx)
 		}
 		seen := make(map[string]struct{})
 		counts := newScopeCounter()
@@ -153,6 +165,8 @@ func (a *appState) refresh() {
 		batch := make([]scanFace, 0, 512)
 		var directories []string
 		var messages []error
+		var source string
+		var unavailable []string
 		lastFlush := time.Now()
 		var lastRebuild time.Time
 		flush := func() {
@@ -160,12 +174,18 @@ func (a *appState) refresh() {
 				return
 			}
 			ready, dirs, errors := batch, directories, messages
+			currentSource, found, missing := source, len(seen), unavailable
+			unavailable = nil
 			totals := maps.Clone(counts.totals)
 			done := make(chan struct{})
 			a.window.Update(func() {
 				defer close(done)
 				if current != a.scanID || ctx.Err() != nil {
 					return
+				}
+				a.scanSource, a.scanCount = currentSource, found
+				for _, root := range missing {
+					a.unavailable[root] = true
 				}
 				for scope, total := range totals {
 					a.scopeCounts[scope] = max(a.scopeCounts[scope], total)
@@ -174,11 +194,20 @@ func (a *appState) refresh() {
 					face, id := item.face, item.id
 					index, exists := a.faceIndex[id]
 					if item.system {
+						if exists && !a.systemIDs[id] {
+							a.browserReset = true
+						}
 						a.systemIDs[id] = true
 					}
 					if exists {
-						a.faces[index] = face
+						if !a.faces[index].Equal(face) {
+							a.familyCounts[a.faces[index].DisplayName()]--
+							a.familyCounts[face.DisplayName()]++
+							a.faces[index] = face
+							a.browserReset = true
+						}
 					} else {
+						a.familyCounts[face.DisplayName()]++
 						a.faceIndex[id] = len(a.faces)
 						a.faces = append(a.faces, face)
 					}
@@ -216,6 +245,10 @@ func (a *appState) refresh() {
 				return
 			}
 			seen[id] = struct{}{}
+			delete(stale.Files, face.Path)
+			if len(stale.Coverage) > 0 {
+				delete(stale.Coverage, charsetCacheKey(face, revision))
+			}
 			counts.add(face, system, roots)
 			if system {
 				systemIDs[id] = true
@@ -223,7 +256,9 @@ func (a *appState) refresh() {
 			batch = append(batch, scanFace{face: face, id: id, system: system})
 			flushIfReady()
 		}
+		complete := true
 		report := func(err error) {
+			complete = false
 			messages = append(messages, err)
 			flushIfReady()
 		}
@@ -241,11 +276,14 @@ func (a *appState) refresh() {
 			paths = append(paths, path)
 		}
 		slices.SortFunc(paths, func(left, right string) int { return strings.Compare(strings.ToLower(left), strings.ToLower(right)) })
-		for _, path := range paths {
+		for index, path := range paths {
 			if ctx.Err() != nil {
 				break
 			}
-			faces, err := reader.read(reader.lookup(path))
+			if index%128 == 0 {
+				reader.prefetch(ctx, paths[index:min(index+128, len(paths))])
+			}
+			faces, err := reader.read(ctx, reader.lookup(path))
 			if err != nil {
 				report(fmt.Errorf("%s: %w", path, err))
 				continue
@@ -257,19 +295,31 @@ func (a *appState) refresh() {
 			}
 		}
 		flush()
+		scannedDirs := make(map[string]bool)
 		for _, root := range roots {
 			if ctx.Err() != nil {
 				break
 			}
-			if _, err := os.Stat(root); err != nil {
+			source = root
+			if info, err := os.Stat(root); err != nil || !info.IsDir() {
+				unavailable = append(unavailable, root)
+				report(localize.Errorf("文件夹不可访问: %s", "Folder unavailable: %s", root))
+				flush()
 				continue
 			}
-			_ = reader.scan(ctx, root, func(path string) {
-				if path == root {
-					return
+			_ = reader.scan(ctx, root, func(path string) bool {
+				if path != root {
+					directories = append(directories, path)
+					flushIfReady()
 				}
-				directories = append(directories, path)
-				flushIfReady()
+				if len(roots) > 1 {
+					key := scopeKey(path)
+					if scannedDirs[key] {
+						return false
+					}
+					scannedDirs[key] = true
+				}
+				return true
 			}, func(face fonts.Entry) {
 				enqueue(face, false)
 			}, func(path string, err error) {
@@ -277,37 +327,47 @@ func (a *appState) refresh() {
 			})
 			flush()
 		}
-		reader.flush()
+		reader.flush(ctx)
+		if ctx.Err() == nil && a.store != nil {
+			if !complete {
+				stale = store.CacheKeys{}
+			}
+			if err := a.store.Prune(ctx, stale); err != nil && ctx.Err() == nil {
+				report(err)
+				flush()
+			}
+		}
 		a.window.Update(func() {
 			if current == a.scanID {
 				if ctx.Err() == nil && len(seen) != len(a.faces) {
+					a.browserReset = true
 					a.faces = slices.DeleteFunc(a.faces, func(face fonts.Entry) bool {
 						_, exists := seen[face.ID()]
 						return !exists
 					})
 					a.faceIndex = make(map[string]int, len(a.faces))
+					a.familyCounts = make(map[string]int)
 					for index, face := range a.faces {
 						a.faceIndex[face.ID()] = index
+						a.familyCounts[face.DisplayName()]++
 					}
 				}
 				if ctx.Err() == nil {
+					if len(a.systemIDs) != len(systemIDs) {
+						a.browserReset = true
+					}
 					a.systemIDs = systemIDs
 					a.scopeCounts = counts.totals
 					a.compareIDs = slices.DeleteFunc(a.compareIDs, func(id string) bool {
 						_, exists := a.faceIndex[id]
 						return !exists
 					})
-					if len(a.compareIDs) < 4 {
-						a.compareLimit = false
-					}
 				} else {
 					a.recount()
 				}
 				a.scanning = false
 				a.cancelScan = nil
 				a.rebuild()
-				a.pruneFamilyPreviews()
-				go debug.FreeOSMemory()
 			}
 		})
 	}()
