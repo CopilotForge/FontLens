@@ -42,9 +42,15 @@ type previewKey struct {
 }
 
 type displayedPreview struct {
+	key           previewKey
 	bitmap        *ui.Bitmap
 	width, height float32
 	offsetY       float32
+}
+
+type previewTarget struct {
+	key previewKey
+	due time.Time
 }
 
 type bitmapCache struct {
@@ -249,13 +255,12 @@ func (a *appState) previewKey(face fonts.Entry, sample string, size float32, wid
 	return key
 }
 
-func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, width, height int, scale float32) previewKey {
+func (a *appState) ensurePreview(face fonts.Entry, key previewKey) previewKey {
 	if a.previewLoading == nil {
 		a.previewLast = make(map[previewSlot]displayedPreview)
 		a.previewLoading = make(map[previewKey]*previewRequest)
 		a.previewErrors = make(map[previewKey]error)
 	}
-	key := a.previewKey(face, sample, size, width, height, scale)
 	cache := a.previewCache(key)
 	if cache.bitmap(key) != nil || a.previewLoading[key] != nil || a.previewErrors[key] != nil {
 		cache.touch(key)
@@ -270,7 +275,7 @@ func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, 
 	}
 	go func() {
 		// Cache white glyphs and tint them when drawing so theme animation reuses the bitmap.
-		bitmap, err := preview.Render(ctx, face.Path, face.Index, axes, sample, size, key.lineHeight, width, height, scale, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+		bitmap, err := preview.Render(ctx, face.Path, face.Index, axes, key.sample, key.size, key.lineHeight, key.width, key.height, key.scale, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 		if ctx.Err() != nil {
 			cancel()
 			return
@@ -289,6 +294,11 @@ func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, 
 				a.previewErrors[key] = err
 				return
 			}
+			if last, ok := a.previewLast[key.slot]; ok && last.key != key {
+				if previous := cache.recent[last.key]; previous != nil {
+					cache.remove(previous)
+				}
+			}
 			cache.put(key, ui.NewBitmap(bitmap.RGBA), bitmap.AllGlyphsMissing)
 		})
 	}()
@@ -302,6 +312,11 @@ func (a *appState) cancelPreview(key previewKey, request *previewRequest) {
 }
 
 func (a *appState) cancelPreviews(wanted map[previewKey]bool) {
+	for slot := range a.previewTargets {
+		if !a.previewSlots[slot] {
+			delete(a.previewTargets, slot)
+		}
+	}
 	for slot := range a.previewLast {
 		if !a.previewSlots[slot] {
 			delete(a.previewLast, slot)
@@ -375,9 +390,22 @@ func (a *appState) syncPreviews(c *ui.Context, faces []fonts.Entry, sample strin
 }
 
 func (a *appState) syncPreview(c *ui.Context, face fonts.Entry, sample string, size float32, width, height int) previewKey {
-	key := a.ensurePreview(face, sample, size, width, height, a.previewScale)
+	key := a.previewKey(face, sample, size, width, height, a.previewScale)
 	a.previewWanted[key] = true
 	a.previewSlots[key.slot] = true
+	target, exists := a.previewTargets[key.slot]
+	if !exists || key != target.key {
+		target = previewTarget{key: key}
+		if exists && a.previewCache(key).bitmap(key) == nil {
+			target.due = c.Now().Add(55 * time.Millisecond)
+		}
+		a.previewTargets[key.slot] = target
+	}
+	if wait := target.due.Sub(c.Now()); wait > 0 {
+		c.After(wait)
+	} else {
+		a.ensurePreview(face, key)
+	}
 	return key
 }
 
@@ -402,7 +430,7 @@ func (a *appState) previewTextView(c *ui.Context, face fonts.Entry, sample strin
 			return ui.Text(c, a.t("当前字体不含这段文字的字形", "This font has no glyphs for the preview text")).TextColor(c.Theme().TextMuted)
 		}
 		bitmap := entry.bitmap
-		frame := displayedPreview{bitmap: bitmap, width: float32(width), height: float32(height)}
+		frame := displayedPreview{key: key, bitmap: bitmap, width: float32(width), height: float32(height)}
 		if width == 0 {
 			pixelWidth, _ := ui.ImageSize(bitmap)
 			frame.width = pixelWidth / scale

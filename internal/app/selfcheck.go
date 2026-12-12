@@ -422,7 +422,7 @@ func checkPreviewCache() error {
 	app.samplePreviews.put(sample, bitmap, false)
 	app.familyPreviews.put(key, bitmap, false)
 	app.cancelPreviews(nil)
-	if app.familyPreviews.bitmap(key) != bitmap || app.ensurePreview(entry, entry.Family, 28, 0, 44, 1) != key || len(app.previewLoading) != 0 {
+	if app.familyPreviews.bitmap(key) != bitmap || app.ensurePreview(entry, key) != key || len(app.previewLoading) != 0 {
 		return fmt.Errorf("recent preview was rendered again after leaving the viewport")
 	}
 	for index := range 928 {

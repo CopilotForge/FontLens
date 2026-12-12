@@ -108,6 +108,7 @@ type appState struct {
 	familyPreviews    bitmapCache
 	samplePreviews    bitmapCache
 	previewLast       map[previewSlot]displayedPreview
+	previewTargets    map[previewSlot]previewTarget
 	previewLoading    map[previewKey]*previewRequest
 	previewWanted     map[previewKey]bool
 	previewSlots      map[previewSlot]bool
@@ -141,6 +142,7 @@ func (a *appState) view(c *ui.Context) {
 	if a.previewWanted == nil {
 		a.previewWanted = make(map[previewKey]bool)
 		a.previewSlots = make(map[previewSlot]bool)
+		a.previewTargets = make(map[previewSlot]previewTarget)
 	}
 	clear(a.previewWanted)
 	// Keep displayed previews available when returning from pages without previews.
