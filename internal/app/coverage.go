@@ -400,7 +400,7 @@ func (a *appState) coverageStats(c *ui.Context, row coverage.Row) {
 	name := a.charsetName(row.Name, row.EnglishName)
 	ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, name).Bold().Grow(1).MinWidth(0).MaxLines(2).Tooltip(name)
+			ui.Text(c, name).Bold().Grow(1).MinWidth(0).MaxLines(2)
 			if !row.Pending {
 				ui.Textf(c, "%.2f%%", row.Percent).FontSize(13).SingleLine().Shrink(0)
 			}
