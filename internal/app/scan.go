@@ -74,7 +74,7 @@ func (reader *scanReader) flush(ctx context.Context) {
 	}
 }
 
-func (reader *scanReader) scan(ctx context.Context, root string, directory func(string), visit func(fonts.Entry), report func(string, error)) error {
+func (reader *scanReader) scan(ctx context.Context, root string, enterDirectory func(string) bool, visit func(fonts.Entry), report func(string, error)) error {
 	return fonts.WalkFiles(ctx, root, func(paths []string) {
 		results := make([]faceLookup, len(paths))
 		lookup := func(start int) {
@@ -101,7 +101,7 @@ func (reader *scanReader) scan(ctx context.Context, root string, directory func(
 				visit(face)
 			}
 		}
-	}, directory, report)
+	}, enterDirectory, report)
 }
 
 func systemSources() []string {
@@ -257,6 +257,7 @@ func (a *appState) refresh() {
 			}
 		}
 		flush()
+		scannedDirs := make(map[string]bool)
 		for _, root := range roots {
 			if ctx.Err() != nil {
 				break
@@ -264,12 +265,19 @@ func (a *appState) refresh() {
 			if _, err := os.Stat(root); err != nil {
 				continue
 			}
-			_ = reader.scan(ctx, root, func(path string) {
-				if path == root {
-					return
+			_ = reader.scan(ctx, root, func(path string) bool {
+				if path != root {
+					directories = append(directories, path)
+					flushIfReady()
 				}
-				directories = append(directories, path)
-				flushIfReady()
+				if len(roots) > 1 {
+					key := scopeKey(path)
+					if scannedDirs[key] {
+						return false
+					}
+					scannedDirs[key] = true
+				}
+				return true
 			}, func(face fonts.Entry) {
 				enqueue(face, false)
 			}, func(path string, err error) {
