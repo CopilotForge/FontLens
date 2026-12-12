@@ -425,6 +425,9 @@ func OpenTablePages(face Entry, table Table) (*TablePages, error) {
 			return nil, localize.Errorf("表 %s 超出字体数据范围", "Table %s extends past the font data", table.Tag)
 		}
 		pages.unpacked = decoded[table.Offset:end]
+		if len(pages.unpacked) < len(decoded)/2 {
+			pages.unpacked = bytes.Clone(pages.unpacked)
+		}
 	}
 	return pages, nil
 }

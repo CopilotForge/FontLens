@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -33,16 +34,65 @@ type renderer struct {
 	write3 *directwrite.IDWriteFactory3
 	wic    *imaging.IWICImagingFactory
 	draw   *direct2d.ID2D1Factory
+	font   *renderFont
+}
+
+type renderFont struct {
+	path           string
+	index          int
+	size, modified int64
+	name           string
+	face           *directwrite.IDWriteFontFace3
+	collection     *directwrite.IDWriteFontCollection1
+	loader         *directwrite.IDWriteInMemoryFontFileLoader
+	sfnt           []byte
+}
+
+func (worker *renderer) releaseFont() {
+	font := worker.font
+	if font == nil {
+		return
+	}
+	worker.font = nil
+	if font.collection != nil {
+		font.collection.Release()
+	}
+	if font.face != nil {
+		font.face.Release()
+	}
+	if font.loader != nil {
+		worker.write.UnregisterFontFileLoader(&font.loader.IDWriteFontFileLoader)
+		font.loader.Release()
+	}
+	runtime.KeepAlive(font.sfnt)
 }
 
 type renderJob func(*renderer, error)
 
 var renderJobs = make(chan renderJob)
+var sampleJobs = make(chan renderJob)
+
+func nextJob(timeout <-chan time.Time) renderJob {
+	select {
+	case job := <-sampleJobs:
+		return job
+	default:
+	}
+	select {
+	case job := <-sampleJobs:
+		return job
+	case job := <-renderJobs:
+		return job
+	case <-timeout:
+		return nil
+	}
+}
+
 var startRenderers = sync.OnceFunc(func() {
 	for range 2 {
 		go func() {
-			for job := range renderJobs {
-				serveRenderJobs(job)
+			for {
+				serveRenderJobs(nextJob(nil))
 			}
 		}()
 	}
@@ -79,8 +129,12 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 		}
 		result, err = worker.render(ctx, path, faceIndex, axes, sample, size, lineHeight, width, height, scale, ink)
 	}
+	queue := renderJobs
+	if width > 0 {
+		queue = sampleJobs
+	}
 	select {
-	case renderJobs <- job:
+	case queue <- job:
 		<-done
 		return result, err
 	case <-ctx.Done():
@@ -122,20 +176,30 @@ func serveRenderJobs(job renderJob) {
 	}
 	worker.draw = (*direct2d.ID2D1Factory)(unsafe.Pointer(unknown))
 	defer worker.draw.Release()
-	for {
+	defer worker.releaseFont()
+	for job != nil {
 		job(&worker, nil)
-		select {
-		case job = <-renderJobs:
-		case <-time.After(5 * time.Second):
-			return
-		}
+		job = nextJob(time.After(5 * time.Second))
 	}
 }
 
-func (worker *renderer) render(ctx context.Context, path string, faceIndex int, axes map[string]float32, sample string, size, lineHeight float32, width, height int, scale float32, ink color.RGBA) (*Result, error) {
-	if err := ctx.Err(); err != nil {
+func (worker *renderer) openFont(ctx context.Context, path string, faceIndex int) (opened *renderFont, err error) {
+	info, err := os.Stat(path)
+	if err != nil {
 		return nil, err
 	}
+	if cached := worker.font; cached != nil && cached.path == path && cached.index == faceIndex &&
+		cached.size == info.Size() && cached.modified == info.ModTime().UnixNano() {
+		return cached, nil
+	}
+	worker.releaseFont()
+	font := &renderFont{path: path, index: faceIndex, size: info.Size(), modified: info.ModTime().UnixNano()}
+	worker.font = font
+	defer func() {
+		if err != nil {
+			worker.releaseFont()
+		}
+	}()
 	factory, factory3 := worker.write, worker.write3
 	var file *directwrite.IDWriteFontFile
 	if strings.EqualFold(filepath.Ext(path), ".woff") || strings.EqualFold(filepath.Ext(path), ".woff2") {
@@ -146,7 +210,7 @@ func (worker *renderer) render(ctx context.Context, path string, faceIndex int, 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		defer runtime.KeepAlive(sfnt)
+		font.sfnt = sfnt
 		factory5, err := win32.QueryInterface[directwrite.IDWriteFactory5](factory, &directwrite.IID_IDWriteFactory5)
 		if err != nil {
 			return nil, err
@@ -156,11 +220,11 @@ func (worker *renderer) render(ctx context.Context, path string, faceIndex int, 
 		if err := factory5.CreateInMemoryFontFileLoader(&loader); err != nil {
 			return nil, err
 		}
-		defer loader.Release()
 		if err := factory.RegisterFontFileLoader(&loader.IDWriteFontFileLoader); err != nil {
+			loader.Release()
 			return nil, err
 		}
-		defer factory.UnregisterFontFileLoader(&loader.IDWriteFontFileLoader)
+		font.loader = loader
 		if err := loader.CreateInMemoryFontFileReference(factory, sfnt, nil, &file); err != nil {
 			return nil, err
 		}
@@ -187,33 +251,9 @@ func (worker *renderer) render(ctx context.Context, path string, faceIndex int, 
 	if err := reference.CreateFontFace(&face); err != nil {
 		return nil, err
 	}
-	defer face.Release()
+	font.face = face
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	codepoints := make([]uint32, 0, len(sample))
-	textRanges := make([]directwrite.DWRITE_TEXT_RANGE, 0, len(sample))
-	var position uint32
-	for _, r := range sample {
-		textRange := directwrite.DWRITE_TEXT_RANGE{StartPosition: position, Length: uint32(utf16.RuneLen(r))}
-		position += textRange.Length
-		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF {
-			continue
-		}
-		codepoints = append(codepoints, uint32(r))
-		textRanges = append(textRanges, textRange)
-	}
-	var missing []directwrite.DWRITE_TEXT_RANGE
-	if len(codepoints) > 0 {
-		glyphs := make([]uint16, len(codepoints))
-		if err := face.GetGlyphIndices(&codepoints[0], uint32(len(codepoints)), &glyphs[0]); err != nil {
-			return nil, err
-		}
-		for i, glyph := range glyphs {
-			if glyph == 0 {
-				missing = append(missing, textRanges[i])
-			}
-		}
 	}
 	var builder *directwrite.IDWriteFontSetBuilder
 	if err := factory3.CreateFontSetBuilder(&builder); err != nil {
@@ -232,7 +272,7 @@ func (worker *renderer) render(ctx context.Context, path string, faceIndex int, 
 	if err := factory3.CreateFontCollectionFromFontSet(set, &collection); err != nil {
 		return nil, err
 	}
-	defer collection.Release()
+	font.collection = collection
 	var family *directwrite.IDWriteFontFamily1
 	if err := collection.GetFontFamily(0, &family); err != nil {
 		return nil, err
@@ -251,8 +291,52 @@ func (worker *renderer) render(ctx context.Context, path string, faceIndex int, 
 	if err := names.GetString(0, foundation.PWSTR(unsafe.Pointer(&name[0])), uint32(len(name))); err != nil {
 		return nil, err
 	}
+	font.name = string(utf16.Decode(name[:nameLength]))
+	return font, nil
+}
+
+func (worker *renderer) render(ctx context.Context, path string, faceIndex int, axes map[string]float32, sample string, size, lineHeight float32, width, height int, scale float32, ink color.RGBA) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	font, err := worker.openFont(ctx, path, faceIndex)
+	if err != nil {
+		return nil, err
+	}
+	if len(font.sfnt) > 8<<20 {
+		defer worker.releaseFont()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	factory, factory3 := worker.write, worker.write3
+	face := font.face
+	codepoints := make([]uint32, 0, len(sample))
+	textRanges := make([]directwrite.DWRITE_TEXT_RANGE, 0, len(sample))
+	var position uint32
+	for _, character := range sample {
+		textRange := directwrite.DWRITE_TEXT_RANGE{StartPosition: position, Length: uint32(utf16.RuneLen(character))}
+		position += textRange.Length
+		if unicode.IsSpace(character) || unicode.IsControl(character) || unicode.Is(unicode.Cf, character) || character >= 0xFE00 && character <= 0xFE0F || character >= 0xE0100 && character <= 0xE01EF {
+			continue
+		}
+		codepoints = append(codepoints, uint32(character))
+		textRanges = append(textRanges, textRange)
+	}
+	var missing []directwrite.DWRITE_TEXT_RANGE
+	if len(codepoints) > 0 {
+		glyphs := make([]uint16, len(codepoints))
+		if err := face.GetGlyphIndices(&codepoints[0], uint32(len(codepoints)), &glyphs[0]); err != nil {
+			return nil, err
+		}
+		for index, glyph := range glyphs {
+			if glyph == 0 {
+				missing = append(missing, textRanges[index])
+			}
+		}
+	}
 	var format *directwrite.IDWriteTextFormat
-	if err := factory.CreateTextFormat(string(utf16.Decode(name[:nameLength])), &collection.IDWriteFontCollection, face.GetWeight(), face.GetStyle(), face.GetStretch(), size, "", &format); err != nil {
+	if err := factory.CreateTextFormat(font.name, &font.collection.IDWriteFontCollection, face.GetWeight(), face.GetStyle(), face.GetStretch(), size, "", &format); err != nil {
 		return nil, err
 	}
 	defer format.Release()
