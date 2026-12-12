@@ -47,6 +47,8 @@ func (a *appState) releaseDetails() {
 	a.detailLoading = nil
 	a.detailKey, a.detailError = "", nil
 	a.detailFace = nil
+	a.displayedFace = nil
+	a.switchHintAt = time.Time{}
 	a.metadataRows = nil
 	a.coverageCache, a.coverageLoading = nil, nil
 	a.closeRawTable()
@@ -62,15 +64,20 @@ func (a *appState) ensureDetails(entry fonts.Entry) *fonts.Face {
 		a.cancelDetails()
 	}
 	a.stopCoverage()
+	if a.detailFace != nil && a.detailFace != a.displayedFace {
+		delete(a.coverageCache, a.coverageCacheKey(a.detailFace.Entry))
+	}
 	a.detailFace = nil
-	a.metadataRows = nil
-	a.coverageCache = nil
-	a.detailList.ScrollTo(0, ui.Start)
 	a.detailLoading.finish()
-	a.detailLoading = newLoadingHint(a.window)
+	a.detailLoading = nil
 	a.detailError = nil
 	a.closeRawTable()
 	a.detailKey = key
+	if a.displayedFace != nil && coverageKey(a.displayedFace.Entry) == key {
+		a.detailFace = a.displayedFace
+		return a.detailFace
+	}
+	a.detailLoading = newLoadingHint(a.window)
 	generation := a.detailGeneration
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancelDetails = cancel
@@ -108,19 +115,66 @@ func (a *appState) ensureDetails(entry fonts.Entry) *fonts.Face {
 	return a.detailFace
 }
 
+func (a *appState) prepareDetails(c *ui.Context, entry fonts.Entry, previewWidth int) bool {
+	face := a.ensureDetails(entry)
+	if face != nil && a.detailTab == 0 {
+		a.ensureCoverage(*face)
+	}
+	if face == a.displayedFace {
+		return false
+	}
+	if a.displayedFace != nil && a.detailError == nil {
+		pending := face == nil
+		if a.detailTab == 0 {
+			key := a.syncPreview(c, entry, a.previewText, a.previewSize, previewWidth, 0)
+			previewReady := a.samplePreviews.bitmap(key) != nil || a.previewErrors[key] != nil
+			pending = pending || !previewReady || a.coverageLoading[a.coverageCacheKey(entry)] != nil
+		}
+		if pending {
+			return true
+		}
+	}
+	if a.displayedFace != nil {
+		delete(a.coverageCache, a.coverageCacheKey(a.displayedFace.Entry))
+	}
+	a.displayedFace = face
+	a.metadataRows = nil
+	a.detailList.ScrollTo(0, ui.Start)
+	return false
+}
+
 func (a *appState) details(c *ui.Context, width float32) {
 	const padding = 16
 	previewWidth := max(1, int(width-2*padding))
-	ui.Column(c).Fill().Padding(padding).Gap(12).Children(func() {
-		if a.selectedRow < 0 || a.selectedRow >= len(a.rows) {
-			a.releaseDetails()
+	panel := ui.Column(c).Fill().Padding(padding).Gap(12)
+	if a.selectedRow < 0 || a.selectedRow >= len(a.rows) {
+		a.releaseDetails()
+		panel.Children(func() {
 			ui.Text(c, a.t("字体详细信息", "Font details")).FontSize(18).Bold()
 			ui.Text(c, a.t("选择一款字体，查看字样、属性和字符集覆盖。", "Select a font to see its sample, properties, and character coverage.")).TextColor(c.Theme().TextMuted)
 			ui.Text(c, a.t("勾选 2–4 款字体，点击“对比”查看同一文案的效果。", "Select 2–4 checkboxes and click Compare to view the same text side by side.")).TextColor(c.Theme().TextMuted)
-			return
+		})
+		return
+	}
+	entry := a.rows[a.selectedRow].Entry
+	pending := a.prepareDetails(c, entry, previewWidth)
+	face := a.displayedFace
+	panel.IgnoreInput(pending).AccessHidden(pending).Children(func() {
+		if pending {
+			if a.switchHintAt.IsZero() {
+				a.switchHintAt = c.Now().Add(loadingDelay)
+			}
+			if wait := a.switchHintAt.Sub(c.Now()); wait > 0 {
+				c.After(wait)
+			} else {
+				label := fmt.Sprintf(a.t("正在切换至 %s…", "Switching to %s…"), a.fontName(entry))
+				ui.Text(c, label).Absolute().Bottom(12).Right(16).ZIndex(1).MaxWidth(float32(previewWidth)).
+					SingleLine().Padding(6, 10).Radius(6).Background(c.Theme().Surface).Border(1, c.Theme().Border)
+			}
+			entry = face.Entry
+		} else {
+			a.switchHintAt = time.Time{}
 		}
-		entry := a.rows[a.selectedRow].Entry
-		face := a.ensureDetails(entry)
 		tabs := []string{a.t("概览", "Overview"), a.t("属性", "Properties"), a.t("名称", "Names"), a.t("表目录", "Tables")}
 		if previewWidth < 325 && a.language == english {
 			selected := tabs[a.detailTab]
@@ -156,7 +210,6 @@ func (a *appState) details(c *ui.Context, width float32) {
 			a.detailMetadata(c, face)
 			return
 		}
-		a.ensureCoverage(*face)
 		result, ready := a.cachedCoverage(face.Entry)
 		defaults := result.Blocks
 		if a.coverageMode == 0 {
@@ -187,7 +240,9 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 	ui.Column(c).Gap(9).Children(func() {
 		ui.Textf(c, a.t("家族名: %s", "Family Name: %s"), face.Family)
 		ui.Column(c).Children(func() {
-			a.syncPreview(c, face.Entry, a.previewText, a.previewSize, previewWidth, 0)
+			if face == a.detailFace {
+				a.syncPreview(c, face.Entry, a.previewText, a.previewSize, previewWidth, 0)
+			}
 			a.previewView(c, face.Entry, a.previewSize, previewWidth, 0)
 		})
 		format := face.Format

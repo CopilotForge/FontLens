@@ -36,7 +36,9 @@ Choose a preset and edit its text in the input field, or select **Custom** to us
 
 ## Inspect font details
 
-Select a face to see its name and sample in **Overview** while FontLens loads the style, format, face number, glyph count, Unicode mappings, and coverage. Expand **File information** for the path, file size, modification time, PostScript name, and selected `cmap`. If the file is temporarily unavailable, restore access and click **Retry**.
+When you first select a face, **Overview** shows its name and sample while FontLens loads the style, format, face number, glyph count, Unicode mappings, and coverage. When you switch fonts, the previous details stay visible until the new sample and statistics are ready to appear together. If loading takes longer, the pane shows which font is coming up.
+
+Expand **File information** for the path, file size, modification time, PostScript name, and selected `cmap`. If the file is temporarily unavailable, restore access and click **Retry**.
 
 Switch to **Properties**, **Names**, or **Tables** to search within that section. In a narrow English details pane, use the drop-down menu above the font name. Each table shows its length, offset, and recorded checksum. Select a table to page through its raw bytes in hexadecimal. For WOFF and WOFF2, offsets refer to the unpacked font data.
 

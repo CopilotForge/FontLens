@@ -31,6 +31,8 @@ type appState struct {
 	selectedRow      int
 	selectedID       string
 	detailFace       *fonts.Face
+	displayedFace    *fonts.Face
+	switchHintAt     time.Time
 	detailKey        string
 	detailGeneration int
 	cancelDetails    context.CancelFunc
