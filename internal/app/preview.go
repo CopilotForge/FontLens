@@ -201,17 +201,16 @@ func (a *appState) previewToolbar(c *ui.Context, width float32) {
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		size, spacing := float64(a.previewSize), float64(a.previewLineHeight)
 		sizeLabel, spacingLabel := a.t("字号 (px)", "Size (px)"), a.t("行距 (×)", "Spacing (×)")
-		fieldWidth := float32(110)
+		const fieldWidth = 110
 		if width < 540 {
-			sizeLabel, spacingLabel = a.t("字号", "Size"), a.t("行距", "Gap")
-			fieldWidth = 88
+			sizeLabel, spacingLabel = "px", "×"
 		}
 		ui.Text(c, sizeLabel).SingleLine()
-		if ui.NumberInput(c, &size, 14, 48, 2).Width(fieldWidth).Label(sizeLabel).Changed() {
+		if ui.NumberInput(c, &size, 14, 48, 2).Width(fieldWidth).Label(a.t("字号 (px)", "Size (px)")).Changed() {
 			a.previewSize = float32(size)
 		}
 		ui.Text(c, spacingLabel).SingleLine().Margin(0, 0, 0, 8)
-		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(fieldWidth).Label(spacingLabel).Changed() {
+		if ui.NumberInput(c, &spacing, 1, 2, 0.1).Width(fieldWidth).Label(a.t("行距 (×)", "Spacing (×)")).Changed() {
 			a.previewLineHeight = float32(spacing)
 		}
 		if !a.comparePage {

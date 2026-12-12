@@ -360,13 +360,19 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				}
 			}
 			if a.query != "" || a.format != "" {
-				ui.Textf(c, "%d / %d", len(a.rows), a.count(a.scope)).FontSize(12).SingleLine().TextColor(c.Theme().TextMuted)
+				ui.Textf(c, "%d / %d", len(a.rows), a.count(a.scope)).FontSize(12).SingleLine().Shrink(0).TextColor(c.Theme().TextMuted)
 			}
 			compare := fmt.Sprintf(a.t("对比 %d/4", "Compare %d/4"), len(a.compareIDs))
-			if ui.Button(c, compare).Disabled(len(a.compareIDs) < 2).Tooltip(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
+			if width < 550 {
+				compare = fmt.Sprintf("%d/4", len(a.compareIDs))
+			}
+			if ui.Button(c, compare).Label(fmt.Sprintf(a.t("对比 %d/4", "Compare %d/4"), len(a.compareIDs))).Disabled(len(a.compareIDs) < 2).Tooltip(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
 				a.comparePage = true
 			}
 			filterLabel := a.t("全部格式", "All formats")
+			if width < 550 {
+				filterLabel = a.t("格式", "Format")
+			}
 			if a.format != "" {
 				filterLabel = a.format
 			}
@@ -530,7 +536,11 @@ func (a *appState) browser(c *ui.Context, width float32) {
 							Tooltip(a.fontName(face) + " · " + face.Format)
 						if a.familyCounts[face.DisplayName()] > 1 {
 							if style := styleLabel(face); style != "" {
-								ui.Text(c, style).FontSize(12).SingleLine().MaxWidth(96).TextColor(c.Theme().TextMuted).Tooltip(a.fontName(face))
+								ink := c.Theme().TextMuted
+								if a.selectedRow == row {
+									ink = c.Theme().AccentText
+								}
+								ui.Text(c, style).FontSize(12).SingleLine().MaxWidth(96).TextColor(ink).Tooltip(a.fontName(face))
 							}
 						}
 					} else if !a.listSample && face.Family == "" {

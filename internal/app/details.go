@@ -319,9 +319,17 @@ func (a *appState) detailMetadata(c *ui.Context, face *fonts.Face) {
 	ui.List(c, &a.metadataList, len(a.metadataRows), func(index int) {
 		row := a.metadataRows[index]
 		if row.table != nil {
-			if ui.Button(c, row.label).Tooltip(row.label).Clicked() {
-				a.openRawTable(face.Entry, *row.table)
-			}
+			ui.Column(c).Gap(3).Padding(4, 0).Children(func() {
+				title := fmt.Sprintf(a.t("%s · %d 字节", "%s · %d bytes"), row.table.Tag, row.table.Size)
+				if ui.Button(c, title).Label(row.label).Tooltip(row.label).Clicked() {
+					a.openRawTable(face.Entry, *row.table)
+				}
+				offset := a.t("文件偏移", "File offset")
+				if face.Format == "WOFF" || face.Format == "WOFF2" {
+					offset = a.t("解包后偏移", "Unpacked offset")
+				}
+				ui.Textf(c, a.t("%s 0x%X · 校验和 0x%08X", "%s 0x%X · Checksum 0x%08X"), offset, row.table.Offset, row.table.Checksum).FontSize(12).TextColor(c.Theme().TextMuted)
+			})
 		} else if row.heading {
 			ui.Text(c, row.label).Bold().Padding(8, 0)
 		} else {
