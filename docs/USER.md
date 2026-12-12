@@ -40,9 +40,11 @@ For variable fonts, FontLens shows named instances and axis ranges. Choose an in
 
 **Character set coverage** shows the covered count, total count, percentage, and missing count for GB2312, GBK, Big5, all three GB18030-2022 levels, the 2013 Table of General Standard Chinese Characters and its three levels, HKSCS-2016, JIS X 0208/0213, KS X 1001, and the complete set of modern Hangul syllables. GB18030 level 3 includes the 2024 amendment. FontLens counts code points that map to a nonzero glyph ID in the selected Unicode `cmap`. See [Built-in character sets](CHARSETS.md) for versions, totals, and sources.
 
-In the details pane, progress bars show coverage. Switch to Unicode 17.0 blocks, search by name, or check **Missing only** to hide entries with full coverage. Open **Character set support** to view character sets and blocks side by side. Both views share the search text and missing character filter. Block totals count assigned characters. Private-use areas appear separately.
+Cards in the details pane show coverage and missing character counts. Switch to Unicode 17.0 blocks, search by name, or check **Missing only** to hide entries with full coverage. Open **Character set support** to view character sets and blocks side by side. Both views share the search text and missing character filter. Block totals count assigned characters. Private-use areas appear separately.
 
-In **Character set support**, choose **Reorder character sets**. Drag built-in or imported sets or use the arrows to move them. Click **Save** to apply the order in both views and keep it across restarts. Choose **Reset order** and save to restore the default order starting with GB2312, GBK, and Big5.
+In the details pane or **Character set support**, drag anywhere on a character set card with a six-dot handle. Dropping it saves the order in both views and keeps it across restarts. When a filter is active, only visible cards move. Hidden sets keep their positions. Unicode blocks have a fixed order.
+
+You can also choose **Reorder character sets** in **Character set support**, move built-in or imported sets with the arrows, and click **Save**. Choose **Reset order** and save to restore the default order starting with GB2312, GBK, and Big5.
 
 On the **Character set support** page, click **Import UTF-8 character set** to choose a UTF-8 text file or a character list with YAML front matter. FontLens deduplicates code points and reports an error if the declared `count` differs from the resulting total. It saves imported sets in local settings and recalculates coverage for the selected face.
 

@@ -164,14 +164,18 @@ func (a *appState) details(c *ui.Context, width float32) {
 			a.ensureCoverage(*face)
 		}
 		result, ready := a.cachedCoverage(face.Entry)
-		rows := result.Blocks
+		defaults := result.Blocks
 		if a.coverageMode == 0 {
-			rows = result.Charsets
+			defaults = result.Charsets
 		}
-		rows = a.filterCoverage(rows)
+		rows := a.filterCoverage(defaults)
+		a.detailList.KeepOffset = true
 		a.detailList.Key = func(index int) any {
 			if index == len(rows)+1 {
 				return -1
+			}
+			if index > 0 && rows[index-1].ID != "" {
+				return rows[index-1].ID
 			}
 			return index
 		}
@@ -182,9 +186,9 @@ func (a *appState) details(c *ui.Context, width float32) {
 			case len(rows) + 1:
 				a.detailMetadata(c, face)
 			default:
-				a.coverageRow(c, rows[index-1])
+				a.coverageCard(c, defaults, rows, index-1)
 			}
-		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding).Gap(6).Disabled(a.detailLoading != nil).DimDisabled(false)
+		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding).Disabled(a.detailLoading != nil).DimDisabled(false)
 	})
 }
 

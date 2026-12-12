@@ -195,10 +195,42 @@ func (a *appState) orderedCharsets(rows []coverage.Row) []coverage.Row {
 	return ordered
 }
 
-func (a *appState) moveCharset(from, to int) {
-	row := a.charsetDraft[from]
-	a.charsetDraft = slices.Delete(a.charsetDraft, from, from+1)
-	a.charsetDraft = slices.Insert(a.charsetDraft, to, row)
+func moveCharset(rows []coverage.Row, from, to int) {
+	row := rows[from]
+	if from < to {
+		copy(rows[from:to], rows[from+1:to+1])
+	} else {
+		copy(rows[to+1:from+1], rows[to:from])
+	}
+	rows[to] = row
+}
+
+func (a *appState) setCharsetOrder(defaults, ordered []coverage.Row) {
+	a.charsetFilter = coverageFilter{}
+	a.charsetOrder = nil
+	if !slices.Equal(defaults, ordered) {
+		for _, row := range ordered {
+			a.charsetOrder = append(a.charsetOrder, row.ID)
+		}
+	}
+}
+
+func (a *appState) moveVisibleCharset(defaults, visible []coverage.Row, from, to int) {
+	moved := slices.Clone(visible)
+	moveCharset(moved, from, to)
+	if len(visible) == len(defaults) {
+		a.setCharsetOrder(defaults, moved)
+		return
+	}
+	ordered := slices.Clone(a.orderedCharsets(defaults))
+	position := 0
+	for index, row := range ordered {
+		if position < len(visible) && row.ID == visible[position].ID {
+			ordered[index] = moved[position]
+			position++
+		}
+	}
+	a.setCharsetOrder(defaults, ordered)
 }
 
 func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
@@ -210,7 +242,7 @@ func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
 			if rows[0] < to {
 				to--
 			}
-			a.moveCharset(rows[0], to)
+			moveCharset(a.charsetDraft, rows[0], to)
 		}
 		from, to := -1, -1
 		ui.List(c, &a.charsetList, len(a.charsetDraft), func(index int) {
@@ -230,7 +262,7 @@ func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
 			})
 		}).Width(520).Height(360).PaddingEnd(12)
 		if from >= 0 {
-			a.moveCharset(from, to)
+			moveCharset(a.charsetDraft, from, to)
 			c.AnimationFrame()
 		}
 		ui.Row(c).Gap(8).Children(func() {
@@ -244,13 +276,7 @@ func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
 				a.charsetOrderOpen = false
 			}
 			if ui.PrimaryButton(c, a.t("保存", "Save")).Clicked() {
-				a.charsetFilter = coverageFilter{}
-				a.charsetOrder = nil
-				if !slices.Equal(a.charsetDraft, defaults) {
-					for _, row := range a.charsetDraft {
-						a.charsetOrder = append(a.charsetOrder, row.ID)
-					}
-				}
+				a.setCharsetOrder(defaults, a.charsetDraft)
 				a.saveSettings()
 				a.charsetOrderOpen = false
 			}
@@ -312,25 +338,78 @@ func (a *appState) coverageList(c *ui.Context, title string, rows []coverage.Row
 			ui.Text(c, a.t("没有符合条件的统计项", "No matching entries")).TextColor(c.Theme().TextMuted)
 			return
 		}
-		ui.List(c, nil, len(filtered), func(index int) { a.coverageRow(c, filtered[index]) }).
+		ui.List(c, nil, len(filtered), func(index int) { a.coverageCard(c, rows, filtered, index) }).
 			Grow(1).MarginEnd(-padding).PaddingEnd(padding)
 	})
 }
 
-func (a *appState) coverageRow(c *ui.Context, row coverage.Row) {
-	ui.Column(c).Padding(5, 4).Gap(4).Children(func() {
-		name := a.charsetName(row.Name, row.EnglishName)
+type charsetDrag string
+
+func (a *appState) coverageCard(c *ui.Context, defaults, visible []coverage.Row, index int) {
+	row := visible[index]
+	theme := c.Theme()
+	target := ui.Column(c).Padding(4, 0)
+	draggable := row.ID != "" && len(visible) > 1 && a.detailLoading == nil && len(a.coverageLoading) == 0
+	background, border := theme.Surface, theme.Border
+	if draggable {
+		target.Drag(charsetDrag(row.ID)).Cursor(ui.CursorGrab)
+		if target.Dragging() {
+			target.Cursor(ui.CursorGrabbing)
+			border = theme.Accent
+		} else if target.Hovered() {
+			background = theme.SurfaceHover
+		}
+		source, dropped := ui.Drop[charsetDrag](target)
+		if !dropped {
+			source, _ = ui.DragOver[charsetDrag](target)
+		}
+		if source != "" && string(source) != row.ID {
+			from := slices.IndexFunc(visible, func(item coverage.Row) bool { return item.ID == string(source) })
+			if from >= 0 && dropped {
+				a.moveVisibleCharset(defaults, visible, from, index)
+				a.saveSettings()
+				c.AnimationFrame()
+			} else if from >= 0 {
+				target.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
+					top := bounds.Y + 1
+					if from < index {
+						top = bounds.Y + bounds.H - 3
+					}
+					painter.Fill(ui.Rect{X: bounds.X, Y: top, W: bounds.W, H: 2}, theme.Accent, 1)
+				})
+			}
+		}
+	}
+	target.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(9).Padding(8, 10).Radius(8).Border(1, border).Background(background).Children(func() {
+			if draggable {
+				ui.Box(c).Size(10, 18).Shrink(0).Tooltip(a.t("拖动卡片调整字表顺序", "Drag this card to reorder character sets")).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+					for dot := range 6 {
+						left := bounds.X + float32(dot%2)*5 + 1
+						top := bounds.Y + float32(dot/2)*6 + 1.5
+						painter.Fill(ui.Rect{X: left, Y: top, W: 3, H: 3}, theme.TextMuted, 1.5)
+					}
+				})
+			}
+			a.coverageStats(c, row)
+		})
+	})
+}
+
+func (a *appState) coverageStats(c *ui.Context, row coverage.Row) {
+	name := a.charsetName(row.Name, row.EnglishName)
+	ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, name).Grow(1).MinWidth(0).SingleLine().Tooltip(name)
+			ui.Text(c, name).Bold().Grow(1).MinWidth(0).MaxLines(2).Tooltip(name)
 			if !row.Pending {
-				ui.Textf(c, "%.2f%%", row.Percent).SingleLine().Shrink(0)
+				ui.Textf(c, "%.2f%%", row.Percent).FontSize(13).SingleLine().Shrink(0)
 			}
 		})
 		if row.Pending {
 			ui.Text(c, a.t("待导入 · 可在“字符集支持”页导入字表", "Import this set from the Character set support page")).TextColor(c.Theme().TextMuted)
 			return
 		}
-		bar := ui.Progress(c, row.Percent/100).Height(3).Label(name)
+		bar := ui.Progress(c, row.Percent/100).Height(4).Label(name)
 		if row.Missing == 0 {
 			bar.TextColor(c.Theme().Success)
 		}

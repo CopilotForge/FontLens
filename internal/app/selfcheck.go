@@ -76,11 +76,24 @@ func selfCheck(fontPath, sample string) error {
 	}
 	ordered := appState{charsetOrder: []string{"big5", "removed", "big5", "file:sample.txt", "gbk"}}
 	ordered.charsetDraft = ordered.orderedCharsets(contextResult.Charsets)
-	ordered.moveCharset(1, 0)
+	moveCharset(ordered.charsetDraft, 1, 0)
 	if len(ordered.charsetDraft) != len(contextResult.Charsets) || ordered.charsetDraft[0].ID != "file:sample.txt" ||
 		ordered.charsetDraft[1].ID != "big5" || ordered.charsetDraft[2].ID != "gbk" || ordered.charsetDraft[3].ID != "gb2312" ||
 		contextResult.Charsets[0].ID != "gb2312" {
 		return fmt.Errorf("custom charset order mismatch")
+	}
+	cards := appState{coverageQuery: "gb"}
+	visible := cards.filterCoverage(result.Charsets)
+	if len(visible) < 3 || visible[2].ID == "big5" {
+		return fmt.Errorf("filtered charset list mismatch")
+	}
+	cards.moveVisibleCharset(result.Charsets, visible, 0, 2)
+	if cards.filterCoverage(result.Charsets)[2].ID != "gb2312" || cards.charsetOrder[2] != "big5" || result.Charsets[0].ID != "gb2312" {
+		return fmt.Errorf("dragging filtered charsets changed hidden rows or defaults")
+	}
+	cards.moveVisibleCharset(result.Charsets, cards.filterCoverage(result.Charsets), 2, 0)
+	if len(cards.charsetOrder) != 0 {
+		return fmt.Errorf("dragging back did not restore the default charset order")
 	}
 	for i, total := range expectedTotals {
 		row := result.Charsets[i]
