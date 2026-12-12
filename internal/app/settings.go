@@ -16,6 +16,7 @@ type settings struct {
 	Scope                 string                `json:"scope"`
 	Open                  []string              `json:"open"`
 	Charsets              []coverage.Definition `json:"charsets"`
+	CharsetOrder          []string              `json:"charsetOrder,omitempty"`
 	CharsetRevision       int64                 `json:"charsetRevision"`
 	ThemeMode             int                   `json:"themeMode"`
 	Language              string                `json:"language,omitempty"`
@@ -67,6 +68,7 @@ func (a *appState) loadSettings() {
 			}
 		}
 		a.charsets = saved.Charsets
+		a.charsetOrder = saved.CharsetOrder
 		a.charsetRevision = saved.CharsetRevision
 		if saved.Language == chinese || saved.Language == english {
 			a.language = saved.Language
@@ -129,7 +131,7 @@ func (a *appState) saveSettings() {
 	slices.Sort(open)
 	data, err := json.MarshalIndent(settings{
 		Sources: a.sources, SourceNames: a.sourceNames, Scope: a.scope, Open: open, Charsets: a.charsets,
-		CharsetRevision: a.charsetRevision, ThemeMode: a.themeMode, Language: a.languageOverride,
+		CharsetOrder: a.charsetOrder, CharsetRevision: a.charsetRevision, ThemeMode: a.themeMode, Language: a.languageOverride,
 		LeftWidth: a.leftWidth, CenterWidth: a.centerWidth,
 		CoverageSplit: a.coverageSplit,
 		TableWidths:   a.table.Columns.Widths,

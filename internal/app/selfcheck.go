@@ -67,9 +67,20 @@ func selfCheck(fontPath, sample string) error {
 	if _, err := coverage.AnalyzeWithContext(&cancelCheckContext{Context: context.Background(), checks: 3}, nil, nil); !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("in-progress coverage cancellation: %v", err)
 	}
-	expectedTotals := []int{6763, 20923, 27584, 27780, 97908, 8105, 3500, 3000, 1605, 13706, 5033, 6879, 11209, 8224, 11172}
+	expectedTotals := []int{6763, 20923, 13706, 27584, 27780, 97908, 8105, 3500, 3000, 1605, 5033, 6879, 11209, 8224, 11172}
 	if len(result.Charsets) != len(expectedTotals) {
 		return fmt.Errorf("builtin charset count mismatch")
+	}
+	if result.Charsets[2].ID != "big5" {
+		return fmt.Errorf("Big5 must be third in the default charset order")
+	}
+	ordered := appState{charsetOrder: []string{"big5", "removed", "big5", "file:sample.txt", "gbk"}}
+	ordered.charsetDraft = ordered.orderedCharsets(contextResult.Charsets)
+	ordered.moveCharset(1, 0)
+	if len(ordered.charsetDraft) != len(contextResult.Charsets) || ordered.charsetDraft[0].ID != "file:sample.txt" ||
+		ordered.charsetDraft[1].ID != "big5" || ordered.charsetDraft[2].ID != "gbk" || ordered.charsetDraft[3].ID != "gb2312" ||
+		contextResult.Charsets[0].ID != "gb2312" {
+		return fmt.Errorf("custom charset order mismatch")
 	}
 	for i, total := range expectedTotals {
 		row := result.Charsets[i]

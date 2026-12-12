@@ -43,6 +43,10 @@ type appState struct {
 	renameSource      string
 	renameName        string
 	charsets          []coverage.Definition
+	charsetOrder      []string
+	charsetOrderOpen  bool
+	charsetDraft      []coverage.Row
+	charsetList       ui.ListState
 	charsetRevision   int64
 	charsetMessage    func() string
 	themeMode         int

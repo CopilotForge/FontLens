@@ -146,18 +146,111 @@ func (a *appState) coverageView(c *ui.Context) {
 			return
 		}
 		ui.Textf(c, a.t("Unicode 映射码位 %d · 字形 %d · Unicode 17.0.0", "%d mapped Unicode code points · %d glyphs · Unicode 17.0.0"), result.Codepoints, face.Glyphs)
-		if ui.Button(c, a.t("导入 UTF-8 字表", "Import UTF-8 character set")).Clicked() {
-			a.chooseCharset()
-		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c, a.t("导入 UTF-8 字表", "Import UTF-8 character set")).Clicked() {
+				a.chooseCharset()
+			}
+			if ui.Button(c, a.t("调整字表顺序", "Reorder character sets")).Disabled(a.coverageLoading[a.coverageCacheKey(face.Entry)] != nil).Clicked() {
+				a.charsetDraft = slices.Clone(a.orderedCharsets(result.Charsets))
+				a.charsetList.ScrollTo(0, ui.Start)
+				a.charsetOrderOpen = true
+			}
+		})
 		if a.charsetMessage != nil {
 			ui.Text(c, a.charsetMessage())
 		}
 		ui.SearchField(c, &a.coverageQuery).Placeholder(a.t("搜索字表或 Unicode 区块", "Search character sets or Unicode blocks"))
 		ui.SplitPercent(c, &a.coverageSplit, func() {
-			a.coverageList(c, a.t("字表", "Character sets"), result.Charsets)
+			a.coverageList(c, a.t("字表", "Character sets"), a.orderedCharsets(result.Charsets))
 		}, func() {
 			a.coverageList(c, a.t("Unicode 区块", "Unicode blocks"), result.Blocks)
 		}).Grow(1)
+	})
+	a.charsetOrderDialog(c, result.Charsets)
+}
+
+func (a *appState) orderedCharsets(rows []coverage.Row) []coverage.Row {
+	if len(a.charsetOrder) == 0 {
+		return rows
+	}
+	remaining := make(map[string]coverage.Row, len(rows))
+	for _, row := range rows {
+		remaining[row.ID] = row
+	}
+	ordered := make([]coverage.Row, 0, len(rows))
+	for _, id := range a.charsetOrder {
+		if row, ok := remaining[id]; ok {
+			ordered = append(ordered, row)
+			delete(remaining, id)
+		}
+	}
+	for _, row := range rows {
+		if _, ok := remaining[row.ID]; ok {
+			ordered = append(ordered, row)
+		}
+	}
+	return ordered
+}
+
+func (a *appState) moveCharset(from, to int) {
+	row := a.charsetDraft[from]
+	a.charsetDraft = slices.Delete(a.charsetDraft, from, from+1)
+	a.charsetDraft = slices.Insert(a.charsetDraft, to, row)
+}
+
+func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
+	ui.Modal(c, &a.charsetOrderOpen, func() {
+		ui.Text(c, a.t("调整字表顺序", "Reorder character sets")).FontSize(18).Bold()
+		ui.Text(c, a.t("拖动字表或点击箭头调整顺序。", "Drag a row or use the arrows to move it.")).TextColor(c.Theme().TextMuted)
+		a.charsetList.Key = func(index int) any { return a.charsetDraft[index].ID }
+		a.charsetList.Reorder = func(rows []int, to int) {
+			if rows[0] < to {
+				to--
+			}
+			a.moveCharset(rows[0], to)
+		}
+		from, to := -1, -1
+		ui.List(c, &a.charsetList, len(a.charsetDraft), func(index int) {
+			row := a.charsetDraft[index]
+			name := a.charsetName(row.Name, row.EnglishName)
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(3, 4).Children(func() {
+				ui.Textf(c, "%d", index+1).Width(24).TextColor(c.Theme().TextMuted)
+				ui.Text(c, name).Grow(1).SingleLine().Tooltip(name)
+				up := a.t("上移", "Move up")
+				down := a.t("下移", "Move down")
+				if ui.Button(c, "↑").Label(up + " " + name).Tooltip(up).Disabled(index == 0).Clicked() {
+					from, to = index, index-1
+				}
+				if ui.Button(c, "↓").Label(down + " " + name).Tooltip(down).Disabled(index == len(a.charsetDraft)-1).Clicked() {
+					from, to = index, index+1
+				}
+			})
+		}).Width(520).Height(360).PaddingEnd(12)
+		if from >= 0 {
+			a.moveCharset(from, to)
+			c.AnimationFrame()
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c, a.t("恢复默认顺序", "Reset order")).Clicked() {
+				a.charsetDraft = slices.Clone(defaults)
+				a.charsetList.ScrollTo(0, ui.Start)
+				c.AnimationFrame()
+			}
+			ui.Box(c).Grow(1)
+			if ui.Button(c, a.t("取消", "Cancel")).Clicked() {
+				a.charsetOrderOpen = false
+			}
+			if ui.PrimaryButton(c, a.t("保存", "Save")).Clicked() {
+				a.charsetOrder = nil
+				if !slices.Equal(a.charsetDraft, defaults) {
+					for _, row := range a.charsetDraft {
+						a.charsetOrder = append(a.charsetOrder, row.ID)
+					}
+				}
+				a.saveSettings()
+				a.charsetOrderOpen = false
+			}
+		})
 	})
 }
 

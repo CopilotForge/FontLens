@@ -61,6 +61,7 @@ var hangul string
 var blockData string
 
 type Row struct {
+	ID          string
 	Name        string
 	EnglishName string
 	Covered     int
@@ -113,6 +114,7 @@ func AnalyzeWithContext(ctx context.Context, characters codepoints.Set, imported
 		if err != nil {
 			return Result{}, err
 		}
+		row.ID = "file:" + definition.Source
 		row.EnglishName = definition.EnglishName
 		result.Charsets = append(result.Charsets, row)
 	}
@@ -196,22 +198,22 @@ func Builtin(characters codepoints.Set) []Row {
 }
 
 func builtin(ctx context.Context, characters codepoints.Set) ([]Row, error) {
-	definitions := [...]struct{ chinese, english, members string }{
-		{"GB2312 汉字集", "GB2312 Han characters", gb2312},
-		{"GBK 汉字集", "GBK Han characters", gbk},
-		{"GB18030-2022 级别 1（汉字及部首）", "GB18030-2022 Level 1 (Han characters and radicals)", gb18030Level1},
-		{"GB18030-2022 级别 2（汉字及部首）", "GB18030-2022 Level 2 (Han characters and radicals)", gb18030Level2},
-		{"GB18030-2022 级别 3（2024 修订）", "GB18030-2022 Level 3 (2024 amendment)", gb18030Level3},
-		{"通用规范汉字表（2013，全部）", "Table of General Standard Chinese Characters (2013, all levels)", tgh},
-		{"通用规范汉字表（2013，一级）", "Table of General Standard Chinese Characters (2013, Level 1)", tghLevel1},
-		{"通用规范汉字表（2013，二级）", "Table of General Standard Chinese Characters (2013, Level 2)", tghLevel2},
-		{"通用规范汉字表（2013，三级）", "Table of General Standard Chinese Characters (2013, Level 3)", tghLevel3},
-		{"Big5 字符集（Python 3.12 映射）", "Big5 character set (Python 3.12 mapping)", big5},
-		{"HKSCS-2016 增补字符集", "Hong Kong Supplementary Character Set (HKSCS-2016)", hkscs},
-		{"日文 JIS X 0208:1990", "Japanese JIS X 0208:1990", jis0208},
-		{"日文 JIS X 0213:2004", "Japanese JIS X 0213:2004", jis0213},
-		{"韩文 KS X 1001:1992", "Korean KS X 1001:1992", ks1001},
-		{"韩文音节（Unicode 17.0）", "Hangul syllables (Unicode 17.0)", hangul},
+	definitions := [...]struct{ id, chinese, english, members string }{
+		{"gb2312", "GB2312 汉字集", "GB2312 Han characters", gb2312},
+		{"gbk", "GBK 汉字集", "GBK Han characters", gbk},
+		{"big5", "Big5 字符集（Python 3.12 映射）", "Big5 character set (Python 3.12 mapping)", big5},
+		{"gb18030-1", "GB18030-2022 级别 1（汉字及部首）", "GB18030-2022 Level 1 (Han characters and radicals)", gb18030Level1},
+		{"gb18030-2", "GB18030-2022 级别 2（汉字及部首）", "GB18030-2022 Level 2 (Han characters and radicals)", gb18030Level2},
+		{"gb18030-3", "GB18030-2022 级别 3（2024 修订）", "GB18030-2022 Level 3 (2024 amendment)", gb18030Level3},
+		{"tgh", "通用规范汉字表（2013，全部）", "Table of General Standard Chinese Characters (2013, all levels)", tgh},
+		{"tgh-1", "通用规范汉字表（2013，一级）", "Table of General Standard Chinese Characters (2013, Level 1)", tghLevel1},
+		{"tgh-2", "通用规范汉字表（2013，二级）", "Table of General Standard Chinese Characters (2013, Level 2)", tghLevel2},
+		{"tgh-3", "通用规范汉字表（2013，三级）", "Table of General Standard Chinese Characters (2013, Level 3)", tghLevel3},
+		{"hkscs", "HKSCS-2016 增补字符集", "Hong Kong Supplementary Character Set (HKSCS-2016)", hkscs},
+		{"jis0208", "日文 JIS X 0208:1990", "Japanese JIS X 0208:1990", jis0208},
+		{"jis0213", "日文 JIS X 0213:2004", "Japanese JIS X 0213:2004", jis0213},
+		{"ks1001", "韩文 KS X 1001:1992", "Korean KS X 1001:1992", ks1001},
+		{"hangul", "韩文音节（Unicode 17.0）", "Hangul syllables (Unicode 17.0)", hangul},
 	}
 	rows := make([]Row, 0, len(definitions))
 	for _, definition := range definitions {
@@ -219,6 +221,7 @@ func builtin(ctx context.Context, characters codepoints.Set) ([]Row, error) {
 		if err != nil {
 			return nil, err
 		}
+		row.ID = definition.id
 		row.EnglishName = definition.english
 		rows = append(rows, row)
 	}

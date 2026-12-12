@@ -38,9 +38,11 @@ Select a face to see its full name, family name, sample, style, format, face num
 
 For variable fonts, FontLens shows named instances and axis ranges. Choose an instance, drag an axis slider, or enter a value to update the family-name, details, and comparison previews. Click **Reset axes** to restore the font's declared default coordinates.
 
-**Character set coverage** shows the covered count, total count, percentage, and missing count for GB2312, GBK, all three GB18030-2022 levels, the 2013 Table of General Standard Chinese Characters and its three levels, Big5, HKSCS-2016, JIS X 0208/0213, KS X 1001, and the complete set of modern Hangul syllables. GB18030 level 3 includes the 2024 amendment. FontLens counts code points that map to a nonzero glyph ID in the selected Unicode `cmap`. See [Built-in character sets](CHARSETS.md) for versions, totals, and sources.
+**Character set coverage** shows the covered count, total count, percentage, and missing count for GB2312, GBK, Big5, all three GB18030-2022 levels, the 2013 Table of General Standard Chinese Characters and its three levels, HKSCS-2016, JIS X 0208/0213, KS X 1001, and the complete set of modern Hangul syllables. GB18030 level 3 includes the 2024 amendment. FontLens counts code points that map to a nonzero glyph ID in the selected Unicode `cmap`. See [Built-in character sets](CHARSETS.md) for versions, totals, and sources.
 
 In the details pane, use the coverage selector to switch to Unicode 17.0 blocks and **Search coverage** to find entries. Open **Character set support** to view character sets and blocks side by side. Block totals count assigned characters. Private-use areas appear separately.
+
+In **Character set support**, choose **Reorder character sets**. Drag built-in or imported sets or use the arrows to move them. Click **Save** to apply the order in both views and keep it across restarts. Choose **Reset order** and save to restore the default order starting with GB2312, GBK, and Big5.
 
 On the **Character set support** page, click **Import UTF-8 character set** to choose a UTF-8 text file or a character list with YAML front matter. FontLens deduplicates code points and reports an error if the declared `count` differs from the resulting total. It saves imported sets in local settings and recalculates coverage for the selected face.
 

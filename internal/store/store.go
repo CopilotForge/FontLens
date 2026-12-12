@@ -20,7 +20,7 @@ import (
 
 const (
 	faceVersion     = 15
-	coverageVersion = 11
+	coverageVersion = 12
 )
 
 var gzipReaders sync.Pool

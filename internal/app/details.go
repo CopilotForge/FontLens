@@ -163,9 +163,9 @@ func (a *appState) details(c *ui.Context, width float32) {
 			a.ensureCoverage(*face)
 		}
 		result, ready := a.cachedCoverage(face.Entry)
-		rows := result.Charsets
-		if a.coverageMode == 1 {
-			rows = result.Blocks
+		rows := result.Blocks
+		if a.coverageMode == 0 {
+			rows = a.orderedCharsets(result.Charsets)
 		}
 		rows = a.filterCoverage(rows)
 		a.detailList.Key = func(index int) any {
