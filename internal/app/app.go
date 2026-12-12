@@ -85,6 +85,9 @@ type appState struct {
 	charsetFilter     coverageFilter
 	blockFilter       coverageFilter
 	coverageSplit     float32
+	coverageSets      ui.ListState
+	charsetCards      []ui.Handle
+	charsetDrop       ui.Handle
 	previewText       string
 	savePreviewAt     time.Time
 	previewPreset     string

@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"fontlens/internal/coverage"
 	"fontlens/internal/fonts"
@@ -338,50 +339,110 @@ func (a *appState) coverageList(c *ui.Context, title string, rows []coverage.Row
 			ui.Text(c, a.t("没有符合条件的统计项", "No matching entries")).TextColor(c.Theme().TextMuted)
 			return
 		}
-		ui.List(c, nil, len(filtered), func(index int) { a.coverageCard(c, rows, filtered, index) }).
-			Grow(1).MarginEnd(-padding).PaddingEnd(padding)
+		var list *ui.ListState
+		if filtered[0].ID != "" {
+			list = &a.coverageSets
+			list.KeepOffset = true
+			list.Key = func(index int) any { return filtered[index].ID }
+		}
+		var motion charsetMotion
+		ui.List(c, list, len(filtered), func(index int) {
+			a.coverageCard(c, filtered, index, &motion)
+		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding)
+		a.animateCharsets(c, rows, filtered, &motion)
 	})
 }
 
-type charsetDrag string
+type charsetDrag struct {
+	id     string
+	height float32
+}
 
-func (a *appState) coverageCard(c *ui.Context, defaults, visible []coverage.Row, index int) {
-	row := visible[index]
-	theme := c.Theme()
-	target := ui.Column(c).Padding(4, 0)
-	showHandle := row.ID != "" && len(visible) > 1
-	background, border := theme.Surface, theme.Border
-	if showHandle && a.detailLoading == nil && len(a.coverageLoading) == 0 {
-		target.Drag(charsetDrag(row.ID)).Cursor(ui.CursorGrab)
-		if target.Dragging() {
-			target.Cursor(ui.CursorGrabbing)
-			border = theme.Accent
-		} else if target.Hovered() {
-			background = theme.SurfaceHover
+type charsetMotion struct {
+	source  charsetDrag
+	to      int
+	dropped bool
+}
+
+func (a *appState) animateCharsets(c *ui.Context, defaults, visible []coverage.Row, motion *charsetMotion) {
+	if len(visible) < 2 || visible[0].ID == "" {
+		return
+	}
+	from := -1
+	if motion.source.id != "" {
+		from = slices.IndexFunc(visible, func(row coverage.Row) bool { return row.ID == motion.source.id })
+	}
+	to, height := motion.to, motion.source.height
+	if from >= 0 && !motion.dropped {
+		c.Resolve(a.charsetDrop).Cursor(ui.CursorGrabbing).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+			if from < to {
+				bounds.Y += bounds.H - height
+			}
+			bounds.Y += 4
+			bounds.H = height - 8
+			painter.Fill(bounds, ui.RGBA(80, 160, 255, 0.16), 8)
+			painter.StrokeDashed(bounds, ui.RGB(55, 143, 245), 8, 2)
+		})
+	}
+	for index, handle := range a.charsetCards {
+		card := c.Resolve(handle)
+		if !card.Valid() {
+			continue
 		}
-		source, dropped := ui.Drop[charsetDrag](target)
-		if !dropped {
-			source, _ = ui.DragOver[charsetDrag](target)
-		}
-		if source != "" && string(source) != row.ID {
-			from := slices.IndexFunc(visible, func(item coverage.Row) bool { return item.ID == string(source) })
-			if from >= 0 && dropped {
-				a.moveVisibleCharset(defaults, visible, from, index)
-				a.saveSettings()
-				c.AnimationFrame()
-			} else if from >= 0 {
-				target.DrawOver(func(painter *ui.Painter, bounds ui.Rect) {
-					top := bounds.Y + 1
-					if from < index {
-						top = bounds.Y + bounds.H - 3
-					}
-					painter.Fill(ui.Rect{X: bounds.X, Y: top, W: bounds.W, H: 2}, theme.Accent, 1)
-				})
+		shift := float32(0)
+		if from >= 0 {
+			switch {
+			case index == from && (!motion.dropped || from != to):
+				card.Opacity(0)
+			case from < index && index <= to:
+				shift = -height
+			case to <= index && index < from:
+				shift = height
 			}
 		}
+		offset := card.Animate("slide", shift, 160*time.Millisecond)
+		if offset != 0 {
+			card.Translate(0, offset).IgnoreInput(true)
+		}
+		if motion.dropped && shift != 0 {
+			card.Jump("slide", offset-shift)
+		}
 	}
-	target.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(9).Padding(8, 10).Radius(8).Border(1, border).Background(background).Children(func() {
+	if motion.dropped && from >= 0 && from != to {
+		a.moveVisibleCharset(defaults, visible, from, to)
+		a.saveSettings()
+		c.AnimationFrame()
+	}
+}
+
+func (a *appState) coverageCard(c *ui.Context, visible []coverage.Row, index int, motion *charsetMotion) {
+	row := visible[index]
+	theme := c.Theme()
+	slot := ui.Column(c).Padding(4, 0)
+	showHandle := row.ID != "" && len(visible) > 1
+	slot.Children(func() {
+		card := ui.Row(c).AlignItems(ui.Center).Gap(9).Padding(8, 10).Radius(8).Border(1, theme.Border).Background(theme.Surface)
+		if showHandle && a.detailLoading == nil && len(a.coverageLoading) == 0 {
+			card.Drag(charsetDrag{row.ID, slot.Bounds().H}).Cursor(ui.CursorGrab)
+			if card.Dragging() {
+				card.Cursor(ui.CursorGrabbing).Border(1, theme.Accent)
+			} else if card.Hovered() {
+				card.Background(theme.SurfaceHover)
+			}
+			for len(a.charsetCards) <= index {
+				a.charsetCards = append(a.charsetCards, ui.Handle{})
+			}
+			card.Bind(&a.charsetCards[index])
+			source, dropped := ui.Drop[charsetDrag](slot)
+			if !dropped {
+				source, _ = ui.DragOver[charsetDrag](slot)
+			}
+			if source.id != "" {
+				slot.Bind(&a.charsetDrop)
+				motion.source, motion.to, motion.dropped = source, index, dropped
+			}
+		}
+		card.Children(func() {
 			if showHandle {
 				ui.Box(c).Size(10, 18).Shrink(0).Tooltip(a.t("拖动卡片调整字表顺序", "Drag this card to reorder character sets")).Draw(func(painter *ui.Painter, bounds ui.Rect) {
 					for dot := range 6 {

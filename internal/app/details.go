@@ -179,6 +179,7 @@ func (a *appState) details(c *ui.Context, width float32) {
 			}
 			return index
 		}
+		var motion charsetMotion
 		ui.List(c, &a.detailList, len(rows)+2, func(index int) {
 			switch index {
 			case 0:
@@ -186,9 +187,10 @@ func (a *appState) details(c *ui.Context, width float32) {
 			case len(rows) + 1:
 				a.detailMetadata(c, face)
 			default:
-				a.coverageCard(c, defaults, rows, index-1)
+				a.coverageCard(c, rows, index-1, &motion)
 			}
 		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding).Disabled(a.detailLoading != nil).DimDisabled(false)
+		a.animateCharsets(c, defaults, rows, &motion)
 	})
 }
 
