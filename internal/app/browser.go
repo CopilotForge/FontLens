@@ -346,7 +346,7 @@ func (a *appState) browser(c *ui.Context, width float32) {
 			if a.sidebarHidden {
 				toggle = a.t("展开字体目录", "Show font folders")
 			}
-			if ui.Button(c, "\ue700").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(toggle).Tooltip(toggle).Clicked() {
+			if ui.Button(c, "\ue700").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(toggle).Clicked() {
 				a.sidebarHidden = !a.sidebarHidden
 			}
 			if ui.SearchField(c, &a.query).Placeholder(a.t("搜索字体全名、家族名或文件名", "Search by font name, family, or file name")).Grow(1).Changed() {
@@ -368,7 +368,7 @@ func (a *appState) browser(c *ui.Context, width float32) {
 			if width < 550 {
 				compare = fmt.Sprintf("%d/4", len(a.compareIDs))
 			}
-			if ui.Button(c, compare).Label(fmt.Sprintf(a.t("对比 %d/4", "Compare %d/4"), len(a.compareIDs))).Disabled(len(a.compareIDs) < 2).Tooltip(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
+			if ui.Button(c, compare).Label(fmt.Sprintf(a.t("对比 %d/4", "Compare %d/4"), len(a.compareIDs))).Disabled(len(a.compareIDs) < 2).Description(a.t("勾选 2–4 款字体进行对比", "Select 2–4 fonts to compare")).Clicked() {
 				a.comparePage = true
 			}
 			filterLabel := a.t("全部格式", "All formats")
@@ -503,11 +503,11 @@ func (a *appState) browser(c *ui.Context, width float32) {
 						checked := slices.Contains(a.compareIDs, id)
 						label := a.t("对比 ", "Compare ") + a.fontName(face)
 						limit := !checked && len(a.compareIDs) == 4
-						hint := label
+						choice := ui.Checkbox(c, &checked, "").Label(label).Disabled(limit)
 						if limit {
-							hint = a.t("已选择 4 款，请先取消勾选一款", "Four selected. Deselect a font first.")
+							choice.Description(a.t("已选择 4 款，请先取消勾选一款", "Four selected. Deselect a font first."))
 						}
-						if ui.Checkbox(c, &checked, "").Label(label).Tooltip(hint).Disabled(limit).Changed() {
+						if choice.Changed() {
 							if checked {
 								if len(a.compareIDs) < 4 {
 									a.compareIDs = append(a.compareIDs, id)
@@ -518,14 +518,14 @@ func (a *appState) browser(c *ui.Context, width float32) {
 						}
 					} else if column == 1 {
 						ui.Text(c, face.DisplayName()).FontSize(15).SingleLine().MinWidth(0).Grow(1).PaddingX(4).
-							Tooltip(a.fontName(face) + " · " + face.Format)
+							Description(a.fontName(face) + " · " + face.Format)
 						if a.familyCounts[face.DisplayName()] > 1 {
 							if style := styleLabel(face); style != "" {
 								ink := c.Theme().TextMuted
 								if a.selectedRow == row {
 									ink = c.Theme().AccentText
 								}
-								ui.Text(c, style).FontSize(12).SingleLine().MaxWidth(96).TextColor(ink).Tooltip(a.fontName(face))
+								ui.Text(c, style).FontSize(12).SingleLine().MaxWidth(96).TextColor(ink)
 							}
 						}
 					} else if face.Family == "" {

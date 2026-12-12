@@ -123,7 +123,7 @@ func (a *appState) sidebar(c *ui.Context) {
 				}
 				if isSource {
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, label).FontSize(13).Bold().SingleLine().Tooltip(label)
+						ui.Text(c, label).FontSize(13).Bold().SingleLine()
 						ink := c.Theme().TextMuted
 						subtitle := node
 						if a.unavailable[node] {
@@ -136,7 +136,7 @@ func (a *appState) sidebar(c *ui.Context) {
 						ui.Text(c, subtitle).FontSize(12).TextColor(ink).SingleLine().Tooltip(node)
 					})
 				} else {
-					ui.Text(c, label).FontSize(12).SingleLine().Grow(1).MinWidth(0).Tooltip(label)
+					ui.Text(c, label).FontSize(12).SingleLine().Grow(1).MinWidth(0)
 				}
 				ui.Textf(c, "%d", a.count(node)).FontSize(12).SingleLine().Shrink(0)
 			})
@@ -171,7 +171,7 @@ func (a *appState) sidebar(c *ui.Context) {
 			}
 			ui.Column(c).Gap(4).Children(func() {
 				ui.Textf(c, a.t("正在扫描 · 已发现 %d 个字体面", "Scanning · %d faces found"), a.scanCount).FontSize(12)
-				ui.Text(c, source).FontSize(12).SingleLine().Tooltip(a.scanSource).TextColor(c.Theme().TextMuted)
+				ui.Text(c, source).FontSize(12).SingleLine().TextColor(c.Theme().TextMuted)
 				ui.Progress(c, -1).Height(3).Label(source)
 			})
 			if ui.Button(c, a.t("取消扫描", "Cancel scan")).Clicked() {
@@ -188,22 +188,22 @@ func (a *appState) sidebar(c *ui.Context) {
 		}
 		ui.Row(c).Gap(6).Children(func() {
 			refresh := a.t("刷新", "Refresh")
-			if ui.Button(c, "\ue72c").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(refresh).Tooltip(refresh).Clicked() {
+			if ui.Button(c, "\ue72c").Font("Segoe MDL2 Assets").Size(34, 32).Padding(0).Label(refresh).Clicked() {
 				a.refresh()
 			}
 			cache := a.t("管理缓存", "Manage cache")
-			if ui.Button(c, "\ue713").Font("Segoe MDL2 Assets").Size(30, 32).Padding(0).Label(cache).Tooltip(cache).Disabled(a.store == nil).Clicked() {
+			if ui.Button(c, "\ue713").Font("Segoe MDL2 Assets").Size(30, 32).Padding(0).Label(cache).Disabled(a.store == nil).Clicked() {
 				a.cacheSize, a.cacheError = a.store.Size()
 				a.cacheOpen = true
 			}
 			themes := []string{a.t("跟随系统", "System"), a.t("浅色", "Light"), a.t("深色", "Dark")}
 			label := a.t("主题：", "Theme: ") + themes[a.themeMode]
-			if ui.Button(c, themes[a.themeMode]).Grow(1).Height(32).Padding(0, 6).Label(label).Tooltip(a.t("切换主题", "Change theme")).Clicked() {
+			if ui.Button(c, themes[a.themeMode]).Grow(1).Height(32).Padding(0, 6).Label(label).Description(a.t("切换主题", "Change theme")).Clicked() {
 				a.themeMode = (a.themeMode + 1) % len(themes)
 				a.applyTheme()
 				a.saveSettings()
 			}
-			ui.Button(c, a.t("English", "中文")).Height(32).Padding(0, 8).Tooltip(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
+			ui.Button(c, a.t("English", "中文")).Height(32).Padding(0, 8).Description(a.t("切换到英文", "Switch to Chinese")).OnClick(a.toggleLanguage)
 		})
 	})
 }
@@ -254,7 +254,7 @@ func (a *appState) folderName(path string) string {
 func (a *appState) renameFolderDialog(c *ui.Context) {
 	ui.Modal(c, &a.renameOpen, func() {
 		ui.Text(c, a.t("重命名根文件夹", "Rename root folder")).FontSize(18).Bold()
-		ui.Text(c, a.renameSource).TextColor(c.Theme().TextMuted).SingleLine().Tooltip(a.renameSource)
+		ui.Text(c, a.renameSource).TextColor(c.Theme().TextMuted).SingleLine()
 		input := ui.TextInput(c, &a.renameName).Placeholder(a.t("文件夹显示名称", "Folder display name")).Width(360).AutoFocus()
 		name := strings.TrimSpace(a.renameName)
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {

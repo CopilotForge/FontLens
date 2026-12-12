@@ -131,7 +131,7 @@ func (a *appState) details(c *ui.Context, width float32) {
 		} else if ui.Tabs(c, &a.detailTab, tabs...).Changed() {
 			a.metadataRows = nil
 		}
-		ui.Text(c, a.fontName(entry)).FontSize(22).Bold().MaxLines(2).Tooltip(a.fontName(entry))
+		ui.Text(c, a.fontName(entry)).FontSize(22).Bold().MaxLines(2)
 		if face == nil {
 			ui.Textf(c, "%s · %s", entry.Family, entry.Format)
 			if a.detailLoading.show() {
@@ -321,7 +321,7 @@ func (a *appState) detailMetadata(c *ui.Context, face *fonts.Face) {
 		if row.table != nil {
 			ui.Column(c).Gap(3).Padding(4, 0).Children(func() {
 				title := fmt.Sprintf(a.t("%s · %d 字节", "%s · %d bytes"), row.table.Tag, row.table.Size)
-				if ui.Button(c, title).Label(row.label).Tooltip(row.label).Clicked() {
+				if ui.Button(c, title).Label(row.label).Clicked() {
 					a.openRawTable(face.Entry, *row.table)
 				}
 				offset := a.t("文件偏移", "File offset")

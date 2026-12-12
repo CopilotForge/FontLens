@@ -248,13 +248,13 @@ func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
 			name := a.charsetName(row.Name, row.EnglishName)
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(3, 4).Children(func() {
 				ui.Textf(c, "%d", index+1).Width(24).TextColor(c.Theme().TextMuted)
-				ui.Text(c, name).Grow(1).SingleLine().Tooltip(name)
+				ui.Text(c, name).Grow(1).SingleLine()
 				up := a.t("上移", "Move up")
 				down := a.t("下移", "Move down")
-				if ui.Button(c, "↑").Label(up + " " + name).Tooltip(up).Disabled(index == 0).Clicked() {
+				if ui.Button(c, "↑").Label(up + " " + name).Disabled(index == 0).Clicked() {
 					from, to = index, index-1
 				}
-				if ui.Button(c, "↓").Label(down + " " + name).Tooltip(down).Disabled(index == len(a.charsetDraft)-1).Clicked() {
+				if ui.Button(c, "↓").Label(down + " " + name).Disabled(index == len(a.charsetDraft)-1).Clicked() {
 					from, to = index, index+1
 				}
 			})
@@ -441,7 +441,7 @@ func (a *appState) coverageCard(c *ui.Context, visible []coverage.Row, index int
 		}
 		card.Children(func() {
 			if showHandle {
-				ui.Box(c).Size(10, 18).Shrink(0).Tooltip(a.t("拖动卡片调整字表顺序", "Drag this card to reorder character sets")).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+				ui.Box(c).Size(10, 18).Shrink(0).Description(a.t("拖动卡片调整字表顺序", "Drag this card to reorder character sets")).Draw(func(painter *ui.Painter, bounds ui.Rect) {
 					for dot := range 6 {
 						left := bounds.X + float32(dot%2)*5 + 1
 						top := bounds.Y + float32(dot/2)*6 + 1.5
