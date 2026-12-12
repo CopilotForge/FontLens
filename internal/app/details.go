@@ -248,11 +248,11 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 				ui.Row(c).Gap(8).Children(func() {
 					if ui.Slider(c, &value, float64(axis.Minimum), float64(axis.Maximum)).Grow(1).Changed() {
 						a.axisValues[face.ID()][axis.Tag] = value
-						a.selectedInstance[face.ID()] = ""
+						delete(a.selectedInstance, face.ID())
 					}
 					if ui.NumberInput(c, &value, float64(axis.Minimum), float64(axis.Maximum), 1).Width(90).Changed() {
 						a.axisValues[face.ID()][axis.Tag] = value
-						a.selectedInstance[face.ID()] = ""
+						delete(a.selectedInstance, face.ID())
 					}
 				})
 			}
@@ -260,7 +260,7 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 				for _, axis := range face.Axes {
 					a.axisValues[face.ID()][axis.Tag] = float64(axis.Default)
 				}
-				a.selectedInstance[face.ID()] = ""
+				delete(a.selectedInstance, face.ID())
 			}
 			ui.Divider(c)
 		}
