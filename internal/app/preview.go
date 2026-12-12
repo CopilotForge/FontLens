@@ -10,8 +10,6 @@ import (
 
 	"fontlens/internal/fonts"
 	"fontlens/internal/preview"
-	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/foundation"
-	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/ui/hidpi"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,8 +34,10 @@ type previewSlot struct {
 }
 
 type previewKey struct {
-	slot     previewSlot
-	settings string
+	slot                    previewSlot
+	sample, axes            string
+	size, lineHeight, scale float32
+	width, height           int
 }
 
 type displayedPreview struct {
@@ -226,24 +226,27 @@ func (a *appState) selectPreviewPreset(label string) {
 }
 
 func (a *appState) previewKey(face fonts.Entry, sample string, size float32, width, height int, scale float32) previewKey {
-	settings := fmt.Sprintf("%g:%g:%d:%d:%g:%s", size, a.previewLineHeight, width, height, scale, sample)
-	axes := a.axisValues[face.ID()]
+	key := previewKey{
+		slot:   previewSlot{font: face.ID(), size: face.Size, modified: face.Modified, view: "list"},
+		sample: sample, size: size, lineHeight: 1.5, scale: scale, width: width, height: height,
+	}
+	axes := a.axisValues[key.slot.font]
 	tags := make([]string, 0, len(axes))
 	for tag := range axes {
 		tags = append(tags, tag)
 	}
 	slices.Sort(tags)
 	for _, tag := range tags {
-		settings += fmt.Sprintf(":%s=%.3f", tag, axes[tag])
+		key.axes += fmt.Sprintf(":%s=%g", tag, float32(axes[tag]))
 	}
-	view := "list"
 	if width > 0 {
-		view = "details"
+		key.lineHeight = a.previewLineHeight
+		key.slot.view = "details"
 		if a.comparePage {
-			view = "compare"
+			key.slot.view = "compare"
 		}
 	}
-	return previewKey{slot: previewSlot{font: face.ID(), size: face.Size, modified: face.Modified, view: view}, settings: settings}
+	return key
 }
 
 func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, width, height int, scale float32) previewKey {
@@ -261,14 +264,13 @@ func (a *appState) ensurePreview(face fonts.Entry, sample string, size float32, 
 	ctx, cancel := context.WithCancel(context.Background())
 	request := &previewRequest{cancel: cancel, hint: newLoadingHint(a.window)}
 	a.previewLoading[key] = request
-	lineHeight := a.previewLineHeight
 	axes := make(map[string]float32)
-	for tag, value := range a.axisValues[face.ID()] {
+	for tag, value := range a.axisValues[key.slot.font] {
 		axes[tag] = float32(value)
 	}
 	go func() {
 		// Cache white glyphs and tint them when drawing so theme animation reuses the bitmap.
-		bitmap, err := preview.Render(ctx, face.Path, face.Index, axes, sample, size, lineHeight, width, height, scale, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+		bitmap, err := preview.Render(ctx, face.Path, face.Index, axes, sample, size, key.lineHeight, width, height, scale, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 		if ctx.Err() != nil {
 			cancel()
 			return
@@ -370,8 +372,7 @@ func (a *appState) syncPreviews(c *ui.Context, faces []fonts.Entry, sample strin
 }
 
 func (a *appState) syncPreview(c *ui.Context, face fonts.Entry, sample string, size float32, width, height int) previewKey {
-	scale := float32(hidpi.GetDpiForWindow(foundation.HWND(a.window.NativeHandle()))) / 96
-	key := a.ensurePreview(face, sample, size, width, height, scale)
+	key := a.ensurePreview(face, sample, size, width, height, a.previewScale)
 	a.previewWanted[key] = true
 	a.previewSlots[key.slot] = true
 	return key
@@ -382,7 +383,7 @@ func (a *appState) previewView(c *ui.Context, face fonts.Entry, size float32, wi
 }
 
 func (a *appState) previewTextView(c *ui.Context, face fonts.Entry, sample string, size float32, width, height int) ui.Element {
-	scale := float32(hidpi.GetDpiForWindow(foundation.HWND(a.window.NativeHandle()))) / 96
+	scale := a.previewScale
 	key := a.previewKey(face, sample, size, width, height, scale)
 	slot := key.slot
 	cache := a.previewCache(key)

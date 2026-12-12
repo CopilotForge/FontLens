@@ -6,6 +6,8 @@ import (
 	"fontlens/internal/coverage"
 	"fontlens/internal/fonts"
 	"fontlens/internal/store"
+	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/foundation"
+	"github.com/deploymenttheory/go-bindings-win32/bindings/win32/ui/hidpi"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -83,6 +85,7 @@ type appState struct {
 	customPreviewText *string
 	previewOverrides  map[string]string
 	previewSize       float32
+	previewScale      float32
 	previewLineHeight float32
 	familyPreviews    bitmapCache
 	samplePreviews    bitmapCache
@@ -110,10 +113,15 @@ type appState struct {
 
 func (a *appState) view(c *ui.Context) {
 	animateTheme(c)
-	a.previewWanted = make(map[previewKey]bool)
+	if a.previewWanted == nil {
+		a.previewWanted = make(map[previewKey]bool)
+		a.previewSlots = make(map[previewSlot]bool)
+	}
+	clear(a.previewWanted)
 	// Keep displayed previews available when returning from pages without previews.
 	if !a.rawViewOpen && !a.coveragePage {
-		a.previewSlots = make(map[previewSlot]bool)
+		clear(a.previewSlots)
+		a.previewScale = float32(hidpi.GetDpiForWindow(foundation.HWND(a.window.NativeHandle()))) / 96
 	}
 	defer a.cancelPreviews(a.previewWanted)
 	if a.comparePage {

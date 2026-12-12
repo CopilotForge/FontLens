@@ -367,9 +367,9 @@ func checkBrowserMetadata() error {
 
 func checkPreviewCache() error {
 	cache := bitmapCache{}
-	old := previewKey{settings: "old"}
-	recent := previewKey{settings: "recent"}
-	newest := previewKey{settings: "new"}
+	old := previewKey{sample: "old"}
+	recent := previewKey{sample: "recent"}
+	newest := previewKey{sample: "new"}
 	for _, key := range []previewKey{old, recent, newest} {
 		cache.put(key, ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 2, 2))), false)
 	}
@@ -395,6 +395,10 @@ func checkPreviewCache() error {
 	entry := fonts.Entry{Path: "cached-preview.ttf", Family: "Cached"}
 	key := app.previewKey(entry, entry.Family, 28, 0, 44, 1)
 	sample := app.previewKey(entry, "sample", 28, 260, 52, 1)
+	app.previewLineHeight = 2
+	if app.previewKey(entry, entry.Family, 28, 0, 44, 1) != key || app.previewKey(entry, "sample", 28, 260, 52, 1) == sample {
+		return fmt.Errorf("line spacing must only affect wrapped previews")
+	}
 	app.comparePage = true
 	compare := app.previewKey(entry, "sample", 28, 260, 0, 1)
 	app.comparePage = false
