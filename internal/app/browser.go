@@ -297,6 +297,7 @@ func (a *appState) browser(c *ui.Context, width float32) {
 		a.table.Selected = &a.selectedRow
 		a.table.Sort = &a.tableSort
 		a.table.Key = func(row int) any { return a.rows[row].ID() }
+		a.table.Label = func(row int) string { return a.fontName(a.rows[row]) }
 		// Scan batches can insert sorted rows above the current viewport.
 		a.table.KeepOffset = true
 		a.table.HeaderCell = func(cell ui.Element, column int) {
@@ -328,15 +329,15 @@ func (a *appState) browser(c *ui.Context, width float32) {
 				}
 			}
 		}
-		sortTitle := a.t("Name（字体名称）", "Name")
+		sortTitle := a.t("名称", "Name")
 		if a.sortMode == 0 {
 			sortTitle += a.t(" · 原始顺序", " · Original order")
 		}
-		nameWidth := max(120, defaultNameWidth+(width-defaultCenterWidth)/2)
+		nameWidth := max(144, defaultNameWidth+(width-defaultCenterWidth)/2)
 		columns := []ui.TableColumn{
-			{Title: a.t("对比", "Compare"), ID: "compare", Width: 88},
+			{Title: a.t("对比", "Pick"), ID: "compare", Width: 52},
 			{Title: sortTitle, ID: "name", Width: nameWidth, Sortable: true},
-			{Title: a.t("预览（Family Name）", "Preview (Family Name)"), ID: "preview"},
+			{Title: a.t("字样", "Preview"), ID: "preview"},
 			{ID: "scrollbar", Width: padding, Fixed: true},
 		}
 		listTheme := *c.Theme()
@@ -374,11 +375,23 @@ func (a *appState) browser(c *ui.Context, width float32) {
 							}
 						}
 					} else if column == 1 {
-						ui.Text(c, face.DisplayName()).SingleLine().Padding(8, 4)
+						name, full := face.DisplayName(), a.fontName(face)
+						style := strings.TrimSpace(strings.TrimPrefix(full, name))
+						if style != "" {
+							style += " · "
+						}
+						ink := c.Theme().TextMuted
+						if row == a.selectedRow {
+							ink = c.Theme().AccentText
+						}
+						ui.Column(c).MinWidth(0).Grow(1).Gap(2).Padding(3, 4).Children(func() {
+							ui.Text(c, name).SingleLine().Tooltip(full)
+							ui.Text(c, style+face.Format).FontSize(12).TextColor(ink).SingleLine().TruncateMiddle().Tooltip(full)
+						})
 					} else if face.Family == "" {
 						ui.Text(c, a.t("Family Name 未提供", "Family Name unavailable")).TextColor(c.Theme().TextMuted).SingleLine()
 					} else {
-						a.previewTextView(c, face, face.Family, a.previewSize, 0, max(44, int(math.Ceil(float64(a.previewSize*1.4)))))
+						a.previewTextView(c, face, face.Family, a.previewSize, 0, max(44, int(math.Ceil(float64(a.previewSize*1.4))))).Tooltip(face.Family)
 					}
 				})
 				if row == len(a.rows)-1 {
