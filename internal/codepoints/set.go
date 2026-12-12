@@ -44,6 +44,26 @@ func (s Set) Contains(r rune) bool {
 	return i < len(s) && s[i].First <= r
 }
 
+func (s Set) IntersectionCount(other Set) int {
+	if len(s) == 0 || len(other) == 0 {
+		return 0
+	}
+	start := other[0].First
+	s = s[sort.Search(len(s), func(index int) bool { return s[index].Last >= start }):]
+	total := 0
+	for len(s) > 0 && len(other) > 0 {
+		left, right := s[0], other[0]
+		total += max(0, int(min(left.Last, right.Last)-max(left.First, right.First)+1))
+		if left.Last <= right.Last {
+			s = s[1:]
+		}
+		if right.Last <= left.Last {
+			other = other[1:]
+		}
+	}
+	return total
+}
+
 func (s Set) All() iter.Seq[rune] {
 	return func(yield func(rune) bool) {
 		for _, span := range s {

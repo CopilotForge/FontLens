@@ -3,7 +3,7 @@ package coverage
 import (
 	"context"
 	_ "embed"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,17 +78,12 @@ type Result struct {
 }
 
 type block struct {
-	name  string
-	start rune
-	end   rune
-	total int
+	name    string
+	members codepoints.Set
+	total   int
 }
 
-var (
-	blocksOnce        sync.Once
-	blocks            []block
-	privateTotalValue int
-)
+var unicodeBlocks = sync.OnceValue(loadBlocks)
 
 func Analyze(characters codepoints.Set) Result {
 	return AnalyzeWith(characters, nil)
@@ -103,7 +98,6 @@ func AnalyzeWithContext(ctx context.Context, characters codepoints.Set, imported
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	blocksOnce.Do(loadBlocks)
 	charsets, err := builtin(ctx, characters)
 	if err != nil {
 		return Result{}, err
@@ -118,40 +112,18 @@ func AnalyzeWithContext(ctx context.Context, characters codepoints.Set, imported
 		row.EnglishName = definition.EnglishName
 		result.Charsets = append(result.Charsets, row)
 	}
-	counts := make([]int, len(blocks))
-	privateCount := 0
-	processed := 0
-	for r := range characters.All() {
-		if processed&1023 == 0 {
-			if err := ctx.Err(); err != nil {
-				return Result{}, err
-			}
+	blocks := unicodeBlocks()
+	result.Blocks = make([]Row, 0, len(blocks))
+	for _, group := range blocks {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
 		}
-		processed++
-		if unicode.Is(unicode.Co, r) {
-			privateCount++
-			continue
+		row := makeRow(group.name, characters.IntersectionCount(group.members), group.total)
+		if group.name == "私用区" {
+			row.EnglishName = "Private use"
 		}
-		if unicode.Is(unicode.Cn, r) || unicode.Is(unicode.Cs, r) {
-			continue
-		}
-		index := sort.Search(len(blocks), func(i int) bool { return blocks[i].end >= r })
-		if index < len(blocks) && blocks[index].start <= r {
-			counts[index]++
-		}
+		result.Blocks = append(result.Blocks, row)
 	}
-	for i, b := range blocks {
-		if b.total == 0 {
-			continue
-		}
-		result.Blocks = append(result.Blocks, makeRow(b.name, counts[i], b.total))
-	}
-	private := makeRow("私用区", privateCount, privateTotalValue)
-	private.EnglishName = "Private use"
-	result.Blocks = append(result.Blocks, private)
-	sort.SliceStable(result.Blocks, func(i, j int) bool {
-		return blockPriority(result.Blocks[i].Name) < blockPriority(result.Blocks[j].Name)
-	})
 	return result, ctx.Err()
 }
 
@@ -165,12 +137,9 @@ func blockPriority(name string) int {
 	return 2
 }
 
-func loadBlocks() {
-	for r := rune(0); r <= unicode.MaxRune; r++ {
-		if unicode.Is(unicode.Co, r) {
-			privateTotalValue++
-		}
-	}
+func loadBlocks() []block {
+	var groups []block
+	private := block{name: "私用区"}
 	for _, line := range strings.Split(strings.TrimSpace(blockData), "\n") {
 		span, name, ok := strings.Cut(line, ";")
 		if !ok {
@@ -182,14 +151,31 @@ func loadBlocks() {
 		}
 		start, _ := strconv.ParseUint(startText, 16, 32)
 		end, _ := strconv.ParseUint(endText, 16, 32)
-		b := block{name: strings.TrimSpace(name), start: rune(start), end: rune(end)}
-		for r := b.start; r <= b.end; r++ {
-			if !unicode.Is(unicode.Cn, r) && !unicode.Is(unicode.Cs, r) && !unicode.Is(unicode.Co, r) {
-				b.total++
+		group := block{name: strings.TrimSpace(name)}
+		for point := rune(start); point <= rune(end); point++ {
+			target := &group
+			if unicode.Is(unicode.Co, point) {
+				target = &private
+			} else if unicode.Is(unicode.Cn, point) || unicode.Is(unicode.Cs, point) {
+				continue
+			}
+			target.total++
+			last := len(target.members) - 1
+			if last >= 0 && target.members[last].Last+1 == point {
+				target.members[last].Last = point
+			} else {
+				target.members = append(target.members, codepoints.Range{First: point, Last: point})
 			}
 		}
-		blocks = append(blocks, b)
+		if group.total > 0 {
+			groups = append(groups, group)
+		}
 	}
+	groups = append(groups, private)
+	slices.SortStableFunc(groups, func(left, right block) int {
+		return blockPriority(left.name) - blockPriority(right.name)
+	})
+	return groups
 }
 
 func Builtin(characters codepoints.Set) []Row {
@@ -197,7 +183,13 @@ func Builtin(characters codepoints.Set) []Row {
 	return rows
 }
 
-func builtin(ctx context.Context, characters codepoints.Set) ([]Row, error) {
+type builtinSet struct {
+	id, chinese, english string
+	members              codepoints.Set
+	total                int
+}
+
+var builtinSets = sync.OnceValue(func() []builtinSet {
 	definitions := [...]struct{ id, chinese, english, members string }{
 		{"gb2312", "GB2312 汉字集", "GB2312 Han characters", gb2312},
 		{"gbk", "GBK 汉字集", "GBK Han characters", gbk},
@@ -215,16 +207,50 @@ func builtin(ctx context.Context, characters codepoints.Set) ([]Row, error) {
 		{"ks1001", "韩文 KS X 1001:1992", "Korean KS X 1001:1992", ks1001},
 		{"hangul", "韩文音节（Unicode 17.0）", "Hangul syllables (Unicode 17.0)", hangul},
 	}
-	rows := make([]Row, 0, len(definitions))
+	sets := make([]builtinSet, 0, len(definitions))
+	var previousLevel codepoints.Set
 	for _, definition := range definitions {
-		row, err := measure(ctx, definition.chinese, definition.members, characters)
-		if err != nil {
+		members := []rune(definition.members)
+		total := len(members)
+		if definition.id == "tgh" {
+			members = nil
+		} else if strings.HasPrefix(definition.id, "gb18030-") {
+			full := codepoints.New(members)
+			members = slices.DeleteFunc(members, previousLevel.Contains)
+			previousLevel = full
+		}
+		sets = append(sets, builtinSet{definition.id, definition.chinese, definition.english, codepoints.New(members), total})
+	}
+	return sets
+})
+
+func builtin(ctx context.Context, characters codepoints.Set) ([]Row, error) {
+	definitions := builtinSets()
+	rows := make([]Row, 0, len(definitions))
+	gbCovered, tghCovered, tghIndex := 0, 0, 0
+	for _, definition := range definitions {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		covered := characters.IntersectionCount(definition.members)
+		switch {
+		case definition.id == "tgh":
+			tghIndex = len(rows)
+		case strings.HasPrefix(definition.id, "gb18030-"):
+			gbCovered += covered
+			covered = gbCovered
+		case strings.HasPrefix(definition.id, "tgh-"):
+			tghCovered += covered
+		}
+		row := makeRow(definition.chinese, covered, definition.total)
 		row.ID = definition.id
 		row.EnglishName = definition.english
 		rows = append(rows, row)
 	}
+	summary := &rows[tghIndex]
+	summary.Covered = tghCovered
+	summary.Missing = summary.Total - tghCovered
+	summary.Percent = float64(tghCovered) * 100 / float64(summary.Total)
 	return rows, ctx.Err()
 }
 
