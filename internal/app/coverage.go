@@ -402,7 +402,7 @@ func (a *appState) animateCharsets(c *ui.Context, defaults, visible []coverage.R
 		}
 		offset := card.Animate("slide", shift, 160*time.Millisecond)
 		if offset != 0 {
-			card.Translate(0, offset).IgnoreInput(true)
+			card.Top(offset).IgnoreInput(true)
 		}
 		if motion.dropped && shift != 0 {
 			card.Jump("slide", offset-shift)
