@@ -495,7 +495,7 @@ func checkFont(path, sample string) error {
 		return err
 	}
 	if faces[0].Format == "WOFF" || faces[0].Format == "WOFF2" {
-		container, err = fonts.DecodeWebFont(path)
+		container, err = fonts.DecodeWebFont(context.Background(), path)
 		if err != nil {
 			return err
 		}

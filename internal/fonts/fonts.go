@@ -101,15 +101,21 @@ type Face struct {
 
 func (f Face) HasUnicodeCmap() bool { return f.Cmap != "" }
 
-func DecodeWebFont(path string) ([]byte, error) {
+func DecodeWebFont(ctx context.Context, path string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return decodeWebFont(path, data)
+	return decodeWebFont(ctx, path, data)
 }
 
-func decodeWebFont(path string, data []byte) ([]byte, error) {
+func decodeWebFont(ctx context.Context, path string, data []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if strings.EqualFold(filepath.Ext(path), ".woff2") {
 		return webfont.ParseWOFF2(data)
 	}
@@ -191,7 +197,7 @@ func read(ctx context.Context, path string, selected int, indexOnly bool) ([]Fac
 		if readErr != nil {
 			return nil, readErr
 		}
-		sfnt, decodeErr := decodeWebFont(path, data)
+		sfnt, decodeErr := decodeWebFont(ctx, path, data)
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -362,7 +368,7 @@ func ReadRawTable(path string, faceIndex int, tag string) ([]byte, error) {
 	defer file.Close()
 	var resource opentype.Resource = file
 	if strings.EqualFold(filepath.Ext(path), ".woff2") || strings.EqualFold(filepath.Ext(path), ".woff") {
-		data, decodeErr := DecodeWebFont(path)
+		data, decodeErr := DecodeWebFont(context.Background(), path)
 		if decodeErr != nil {
 			return nil, decodeErr
 		}
@@ -416,7 +422,7 @@ func OpenTablePages(face Entry, table Table) (*TablePages, error) {
 		if err != nil {
 			return nil, err
 		}
-		decoded, err := decodeWebFont(face.Path, data)
+		decoded, err := decodeWebFont(context.Background(), face.Path, data)
 		if err != nil {
 			return nil, err
 		}

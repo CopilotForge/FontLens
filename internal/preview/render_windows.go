@@ -135,7 +135,11 @@ func Render(ctx context.Context, path string, faceIndex int, axes map[string]flo
 	}
 	select {
 	case queue <- job:
-		<-done
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case <-done:
 		return result, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -203,7 +207,7 @@ func (worker *renderer) openFont(ctx context.Context, path string, faceIndex int
 	factory, factory3 := worker.write, worker.write3
 	var file *directwrite.IDWriteFontFile
 	if strings.EqualFold(filepath.Ext(path), ".woff") || strings.EqualFold(filepath.Ext(path), ".woff2") {
-		sfnt, err := fonts.DecodeWebFont(path)
+		sfnt, err := fonts.DecodeWebFont(ctx, path)
 		if err != nil {
 			return nil, err
 		}
