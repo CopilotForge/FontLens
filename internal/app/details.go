@@ -166,7 +166,7 @@ func (a *appState) details(c *ui.Context, width float32) {
 		result, ready := a.cachedCoverage(face.Entry)
 		rows := result.Blocks
 		if a.coverageMode == 0 {
-			rows = a.orderedCharsets(result.Charsets)
+			rows = result.Charsets
 		}
 		rows = a.filterCoverage(rows)
 		a.detailList.Key = func(index int) any {
@@ -178,18 +178,18 @@ func (a *appState) details(c *ui.Context, width float32) {
 		ui.List(c, &a.detailList, len(rows)+2, func(index int) {
 			switch index {
 			case 0:
-				a.detailSummary(c, face, previewWidth, ready)
+				a.detailSummary(c, face, previewWidth, ready, len(rows) == 0)
 			case len(rows) + 1:
 				a.detailMetadata(c, face)
 			default:
 				a.coverageRow(c, rows[index-1])
 			}
-		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding).Gap(12).Disabled(a.detailLoading != nil).DimDisabled(false)
+		}).Grow(1).MarginEnd(-padding).PaddingEnd(padding).Gap(6).Disabled(a.detailLoading != nil).DimDisabled(false)
 	})
 }
 
-func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth int, coverageReady bool) {
-	ui.Column(c).Gap(12).Children(func() {
+func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth int, coverageReady, empty bool) {
+	ui.Column(c).Gap(9).Children(func() {
 		ui.Text(c, a.fontName(face.Entry)).FontSize(24).Bold()
 		ui.Textf(c, a.t("家族名: %s", "Family Name: %s"), face.Family)
 		ui.Column(c).Children(func() {
@@ -286,8 +286,16 @@ func (a *appState) detailSummary(c *ui.Context, face *fonts.Face, previewWidth i
 				a.coverageMode = (a.coverageMode + 1) % 2
 				c.AnimationFrame()
 			}
-			if ui.SearchField(c, &a.coverageQuery).Placeholder(a.t("搜索统计项", "Search coverage")).Changed() {
-				c.AnimationFrame()
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				if ui.SearchField(c, &a.coverageQuery).Grow(1).Placeholder(a.t("搜索统计项", "Search coverage")).Changed() {
+					c.AnimationFrame()
+				}
+				if ui.Checkbox(c, &a.onlyMissing, a.t("仅看缺字", "Missing only")).Changed() {
+					c.AnimationFrame()
+				}
+			})
+			if empty {
+				ui.Text(c, a.t("没有符合条件的统计项", "No matching entries")).TextColor(c.Theme().TextMuted)
 			}
 		} else if a.coverageLoading[a.coverageCacheKey(face.Entry)].show() {
 			ui.Text(c, a.t("正在计算覆盖统计…", "Calculating coverage…"))

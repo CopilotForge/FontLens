@@ -81,6 +81,9 @@ type appState struct {
 	coveragePage      bool
 	coverageMode      int
 	coverageQuery     string
+	onlyMissing       bool
+	charsetFilter     coverageFilter
+	blockFilter       coverageFilter
 	coverageSplit     float32
 	previewText       string
 	savePreviewAt     time.Time

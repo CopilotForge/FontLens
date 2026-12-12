@@ -159,9 +159,12 @@ func (a *appState) coverageView(c *ui.Context) {
 		if a.charsetMessage != nil {
 			ui.Text(c, a.charsetMessage())
 		}
-		ui.SearchField(c, &a.coverageQuery).Placeholder(a.t("搜索字表或 Unicode 区块", "Search character sets or Unicode blocks"))
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.SearchField(c, &a.coverageQuery).Grow(1).Placeholder(a.t("搜索字表或 Unicode 区块", "Search character sets or Unicode blocks"))
+			ui.Checkbox(c, &a.onlyMissing, a.t("仅显示有缺字的项", "Show only sets or blocks with missing characters"))
+		})
 		ui.SplitPercent(c, &a.coverageSplit, func() {
-			a.coverageList(c, a.t("字表", "Character sets"), a.orderedCharsets(result.Charsets))
+			a.coverageList(c, a.t("字表", "Character sets"), result.Charsets)
 		}, func() {
 			a.coverageList(c, a.t("Unicode 区块", "Unicode blocks"), result.Blocks)
 		}).Grow(1)
@@ -241,6 +244,7 @@ func (a *appState) charsetOrderDialog(c *ui.Context, defaults []coverage.Row) {
 				a.charsetOrderOpen = false
 			}
 			if ui.PrimaryButton(c, a.t("保存", "Save")).Clicked() {
+				a.charsetFilter = coverageFilter{}
 				a.charsetOrder = nil
 				if !slices.Equal(a.charsetDraft, defaults) {
 					for _, row := range a.charsetDraft {
@@ -261,18 +265,42 @@ func (a *appState) charsetName(name, englishName string) string {
 	return a.t(name, englishName)
 }
 
+type coverageFilter struct {
+	source          *coverage.Row
+	language, query string
+	onlyMissing     bool
+	rows            []coverage.Row
+}
+
 func (a *appState) filterCoverage(rows []coverage.Row) []coverage.Row {
-	if a.coverageQuery == "" {
-		return rows
+	if len(rows) == 0 {
+		return nil
+	}
+	filter := &a.blockFilter
+	if rows[0].ID != "" {
+		filter = &a.charsetFilter
+	}
+	if filter.source == &rows[0] && filter.language == a.language && filter.query == a.coverageQuery && filter.onlyMissing == a.onlyMissing {
+		return filter.rows
+	}
+	*filter = coverageFilter{source: &rows[0], language: a.language, query: a.coverageQuery, onlyMissing: a.onlyMissing}
+	if filter == &a.charsetFilter {
+		rows = a.orderedCharsets(rows)
+	}
+	if a.coverageQuery == "" && !a.onlyMissing {
+		filter.rows = rows
+		return filter.rows
 	}
 	query := strings.ToLower(a.coverageQuery)
-	filtered := make([]coverage.Row, 0, len(rows))
 	for _, row := range rows {
-		if strings.Contains(strings.ToLower(a.charsetName(row.Name, row.EnglishName)), query) {
-			filtered = append(filtered, row)
+		if a.onlyMissing && row.Missing == 0 {
+			continue
+		}
+		if query == "" || strings.Contains(strings.ToLower(a.charsetName(row.Name, row.EnglishName)), query) {
+			filter.rows = append(filter.rows, row)
 		}
 	}
-	return filtered
+	return filter.rows
 }
 
 func (a *appState) coverageList(c *ui.Context, title string, rows []coverage.Row) {
@@ -280,20 +308,36 @@ func (a *appState) coverageList(c *ui.Context, title string, rows []coverage.Row
 	filtered := a.filterCoverage(rows)
 	ui.Column(c).Fill().Padding(padding).Gap(8).Children(func() {
 		ui.Textf(c, "%s (%d)", title, len(filtered)).Bold()
+		if len(filtered) == 0 {
+			ui.Text(c, a.t("没有符合条件的统计项", "No matching entries")).TextColor(c.Theme().TextMuted)
+			return
+		}
 		ui.List(c, nil, len(filtered), func(index int) { a.coverageRow(c, filtered[index]) }).
 			Grow(1).MarginEnd(-padding).PaddingEnd(padding)
 	})
 }
 
 func (a *appState) coverageRow(c *ui.Context, row coverage.Row) {
-	ui.Column(c).Padding(8, 4).Gap(2).Children(func() {
+	ui.Column(c).Padding(5, 4).Gap(4).Children(func() {
 		name := a.charsetName(row.Name, row.EnglishName)
-		ui.Text(c, name).SingleLine().Tooltip(name)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, name).Grow(1).MinWidth(0).SingleLine().Tooltip(name)
+			if !row.Pending {
+				ui.Textf(c, "%.2f%%", row.Percent).SingleLine().Shrink(0)
+			}
+		})
 		if row.Pending {
 			ui.Text(c, a.t("待导入 · 可在“字符集支持”页导入字表", "Import this set from the Character set support page")).TextColor(c.Theme().TextMuted)
 			return
 		}
-		ui.Textf(c, a.t("%d / %d · %.2f%% · 缺 %d", "%d / %d · %.2f%% · %d missing"), row.Covered, row.Total, row.Percent, row.Missing).TextColor(c.Theme().TextMuted)
+		bar := ui.Progress(c, row.Percent/100).Height(3).Label(name)
+		if row.Missing == 0 {
+			bar.TextColor(c.Theme().Success)
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Textf(c, "%d / %d", row.Covered, row.Total).FontSize(12).Grow(1).SingleLine().TextColor(c.Theme().TextMuted)
+			ui.Textf(c, a.t("缺 %d", "%d missing"), row.Missing).FontSize(12).SingleLine().TextColor(c.Theme().TextMuted)
+		})
 	})
 }
 
